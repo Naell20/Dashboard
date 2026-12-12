@@ -312,7 +312,7 @@ function renderMonthlyTrendChart() {
     ? 'Tren Plan dan Actual per wilayah'
     : `Tren Plan dan Actual wilayah ${selectedBillingRegion}`;
   document.getElementById('monthlyTrendDescription').textContent =
-    `${chartDescription} selama 12 bulan hingga periode yang dipilih. Garis putus-putus menunjukkan Actual.`;
+    `${chartDescription} selama 12 bulan hingga periode yang dipilih.`;
   if (maximum <= 0) {
     legend.innerHTML = '';
     container.innerHTML = '<p class="chart-empty">Belum ada nilai Plan Billing atau Actual Amount pada rentang 12 bulan ini.</p>';
