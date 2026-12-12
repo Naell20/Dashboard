@@ -31,10 +31,6 @@
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16M4 10h16M4 15h10"/><path d="M17 15v6m-3-3h6"/></svg>
           <span>Plan Billing</span>
         </button>
-        <button class="nav-item" data-view="upload" onclick="switchView('upload')">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-          <span>Upload Dokumen</span>
-        </button>
         <button class="nav-item" data-view="monitoring" onclick="switchView('monitoring')">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
           <span>Data Monitoring</span>
@@ -58,7 +54,7 @@
       <header class="top-header">
         <div class="header-left-spacer"></div>
         <div class="header-user">
-          <button class="notif-btn" title="Notifikasi Dokumen Belum Lengkap" onclick="filterByStatus('incomplete')">
+          <button class="notif-btn" title="Dokumen Belum Dikonfirmasi" onclick="filterByStatus('incomplete')">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
             <span class="notif-badge" id="notifBadgeCount">0</span>
           </button>
@@ -99,7 +95,17 @@
 
       <!-- VIEW 1: DASHBOARD UTAMA -->
       <div id="view-dashboard" class="view-section active">
-        <!-- 4 SUMMARY CARDS -->
+        <section class="dashboard-period-toolbar">
+          <div>
+            <h2>Ringkasan Plan Billing</h2>
+            <p>Periode awal mengikuti waktu WIB (Jakarta) dan diperbarui otomatis. Pilih bulan lain untuk melihat arsip.</p>
+          </div>
+          <div class="form-group">
+            <label for="dashboardBillingMonth">Periode Plan Billing</label>
+            <input type="month" id="dashboardBillingMonth" class="form-control" onchange="setBillingMonth(this.value)" />
+          </div>
+        </section>
+
         <section class="stats-grid">
           <div class="stat-card card-blue" onclick="filterByStatus('all')">
             <div class="stat-icon icon-blue">
@@ -109,6 +115,17 @@
               <span class="stat-label">Total Plan Billing</span>
               <strong class="stat-value" id="totalCount">0</strong>
               <span class="stat-sub text-blue">Data Plan Billing terdaftar</span>
+            </div>
+          </div>
+
+          <div class="stat-card stat-card-static card-indigo">
+            <div class="stat-icon icon-indigo">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+            </div>
+            <div class="stat-details">
+              <span class="stat-label">Total Amount Plan Billing</span>
+              <strong class="stat-value stat-value-currency" id="totalPlanAmount">Rp0</strong>
+              <span class="stat-sub trend-neutral" id="planAmountTrend">Belum ada data bulan sebelumnya</span>
             </div>
           </div>
 
@@ -146,6 +163,19 @@
           </div>
         </section>
 
+        <section class="table-card monthly-trend-card">
+          <div class="table-toolbar">
+            <div class="toolbar-title">
+              <div>
+                <h2>Tren Plan Billing Bulanan</h2>
+                <p class="table-help-text">Total nilai per bulan selama 12 bulan hingga periode yang dipilih.</p>
+              </div>
+            </div>
+            <span class="trend-legend"><span aria-hidden="true"></span> Total plan (Inc. PPN)</span>
+          </div>
+          <div id="monthlyTrendChart" class="monthly-trend-chart" aria-live="polite"></div>
+        </section>
+
         <!-- TABEL DAFTAR PROJECT / TAGIHAN -->
         <section class="table-card">
           <div class="table-toolbar">
@@ -172,18 +202,16 @@
             <table>
               <thead>
                 <tr>
-                  <th>Contract / SAS</th>
-                  <th>Customer</th>
+                  <th>Nama Customer</th>
                   <th>Model / Material Number</th>
-                  <th>TOP / Financing</th>
-                  <th>TOD</th>
-                  <th>Wilayah Pemesanan</th>
                   <th>Total Selling Price (Inc. PPN)</th>
+                  <th>Status Deal</th>
                   <th>Status Dokumen</th>
+                  <th>Data Deal / Kontrak</th>
                 </tr>
               </thead>
               <tbody id="billingTableBody">
-                <tr><td colspan="8" class="loading-cell">Memuat data dari Supabase...</td></tr>
+                <tr><td colspan="6" class="loading-cell">Memuat data dari Supabase...</td></tr>
               </tbody>
             </table>
           </div>
@@ -196,7 +224,8 @@
           <div class="upload-page-header">
             <div>
               <h2>Input Plan Billing</h2>
-              <p>Catat pesanan awal customer terlebih dahulu. Jika deal, data kontrak dan pembiayaan dilengkapi dari menu Upload Dokumen.</p>
+              <p>Data deal dan kontrak dapat diisi kapan saja, tanpa menunggu perubahan status di Dashboard.</p>
+              <p class="selected-month-copy">Periode: <strong id="planBillingMonthLabel"></strong></p>
             </div>
             <button class="btn-secondary" onclick="switchView('dashboard')">← Kembali ke Dashboard</button>
           </div>
@@ -204,8 +233,17 @@
           <form id="planBillingForm" onsubmit="event.preventDefault(); savePlanBilling();">
             <input type="hidden" id="planBillingId" />
             <div class="plan-form-grid">
+            <div class="form-group">
+              <label for="planBillingMonth">Bulan Plan Billing <span class="req">*</span></label>
+              <input type="month" id="planBillingMonth" class="form-control" required onchange="setBillingMonth(this.value)" />
+              <small class="field-hint">Plan baru masuk ke periode ini; data bulan lain tetap tersimpan.</small>
+            </div>
               <div class="form-group">
-                <label for="planCustomer">Customer <span class="req">*</span></label>
+                <label for="planContract">Nomor Contract</label>
+                <input type="text" id="planContract" class="form-control" />
+              </div>
+              <div class="form-group">
+                <label for="planCustomer">Nama Customer <span class="req">*</span></label>
                 <input type="text" id="planCustomer" class="form-control" required />
               </div>
               <div class="form-group">
@@ -239,12 +277,67 @@
                 <input type="number" id="planUnitPrice" class="form-control" min="0" step="0.01" required oninput="updatePlanPricePreview()" />
               </div>
               <div class="form-group">
-                <label for="planPicDept">PIC Customer</label>
-                <input type="text" id="planPicDept" class="form-control" placeholder="Isi Nama PIC Customer" />
+                <label for="planPicDept">PIC BC</label>
+                <input type="text" id="planPicDept" class="form-control" placeholder="Isi Nama PIC BC" />
               </div>
               <div class="form-group">
                 <label for="planPicEmail">Email PIC (Untuk Reminder)</label>
                 <input type="email" id="planPicEmail" class="form-control" placeholder="nama@perusahaan.com" />
+              </div>
+              <h3 class="section-form-title">Data Deal / Kontrak</h3>
+              <div class="form-group">
+                <label for="planSas">Nomor SAS</label>
+                <input type="text" id="planSas" class="form-control" placeholder="Kosongkan jika belum tersedia" />
+                <small class="field-hint">Nomor SAS yang belum ada perlu dimintakan ke BC.</small>
+              </div>
+              <div class="form-group">
+                <label for="planCustomerCode">Code Customer</label>
+                <input type="text" id="planCustomerCode" class="form-control" />
+              </div>
+              <div class="form-group">
+                <label for="planPaymentType">Term of Payment</label>
+                <select id="planPaymentType" class="form-control" onchange="updatePlanDealFields()">
+                  <option value="">Pilih Term of Payment</option>
+                  <option value="CBD">Cash (CBD — Cash Before Delivery)</option>
+                  <option value="FINANCING">Credit</option>
+                </select>
+              </div>
+              <div class="form-group" id="planTopGroup" hidden>
+                <label for="planTop">Rincian TOP</label>
+                <input type="text" id="planTop" class="form-control" placeholder="Contoh: DP 20%, BRI 80%" />
+              </div>
+              <div class="form-group" id="planFinancingGroup" hidden>
+                <label for="planFinancingCompany">Financing Company</label>
+                <select id="planFinancingCompany" class="form-control">
+                  <option value="">Pilih Financing Company</option>
+                  <option value="PKSP">PKSP</option>
+                  <option value="BRI">BRI</option>
+                  <option value="SANF">SANF</option>
+                  <option value="BNF">BNF</option>
+                  <option value="SKBDN">SKBDN</option>
+                  <option value="MANDIRI">MANDIRI</option>
+                  <option value="HSBC">HSBC</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="planAlokasi">Alokasi</label>
+                <select id="planAlokasi" class="form-control">
+                  <option value="">Pilih status alokasi</option>
+                  <option value="Sudah">Sudah</option>
+                  <option value="Belum">Belum</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="planMutasi">Mutasi</label>
+                <select id="planMutasi" class="form-control">
+                  <option value="">Pilih status mutasi</option>
+                  <option value="Perlu">Perlu</option>
+                  <option value="Tidak Perlu">Tidak Perlu</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="planBillingNumber">Nomor Billing</label>
+                <input type="text" id="planBillingNumber" class="form-control" placeholder="Diisi manual nanti" />
               </div>
               <div class="plan-total-preview">
                 <div class="plan-price-line">
@@ -276,7 +369,7 @@
             <div class="toolbar-title">
               <div>
                 <h2>Data Plan Billing</h2>
-                <p class="table-help-text">Catat rencana unit di sini. Lengkapi Contract, SAS, Code Customer, dan pembayaran setelah pesanan Deal.</p>
+                <p class="table-help-text">Catat rencana unit dan lengkapi data Deal/Kontrak pada formulir Plan Billing.</p>
               </div>
             </div>
           </div>
@@ -302,131 +395,7 @@
         </section>
       </div>
 
-      <!-- VIEW 3: UPLOAD DOKUMEN -->
-      <div id="view-upload" class="view-section">
-        <section class="upload-page-card">
-          <div class="upload-page-header">
-            <div>
-              <h2>Upload Dokumen Penagihan</h2>
-              <p>Pilih pesanan dari Plan Billing, lengkapi data saat deal, lalu unggah dokumen pada record yang sama.</p>
-            </div>
-            <button class="btn-secondary" onclick="switchView('dashboard')">← Kembali ke Dashboard</button>
-          </div>
-
-          <div class="upload-form-grid">
-            <div class="form-group" style="grid-column: 1 / -1;">
-              <label for="uploadPoSelect">Pilih Nama Customer</label>
-              <select id="uploadPoSelect" class="form-control" onchange="loadDealDetails()">
-                <option value="">-- Pilih pesanan customer --</option>
-              </select>
-            </div>
-          </div>
-
-          <form id="dealDetailsForm" onsubmit="event.preventDefault(); saveDealDetails();">
-            <h3 class="section-form-title">Data Deal / Kontrak</h3>
-            <div class="upload-form-grid">
-              <div class="form-group">
-                <label for="uploadContract">Nomor Contract <span class="req">*</span></label>
-                <input type="text" id="uploadContract" class="form-control" required />
-              </div>
-              <div class="form-group">
-                <label for="uploadSas">Nomor SAS</label>
-                <input type="text" id="uploadSas" class="form-control" placeholder="Kosongkan jika belum tersedia" />
-                <small class="field-hint">Nomor SAS yang belum ada perlu dimintakan ke BC.</small>
-              </div>
-              <div class="form-group">
-                <label for="uploadCustomerCode">Code Customer <span class="req">*</span></label>
-                <input type="text" id="uploadCustomerCode" class="form-control" required />
-              </div>
-              <div class="form-group">
-                <label for="uploadPaymentType">Term of Payment <span class="req">*</span></label>
-                <select id="uploadPaymentType" class="form-control" onchange="updateUploadPaymentFields()">
-                  <option value="CBD">Cash (CBD — Cash Before Delivery)</option>
-                  <option value="FINANCING">Credit</option>
-                </select>
-              </div>
-              <div class="form-group" id="uploadTopGroup" hidden>
-                <label for="uploadTop">Rincian TOP <span class="req">*</span></label>
-                <input type="text" id="uploadTop" class="form-control" placeholder="Contoh: DP 20%, BRI 80%" />
-              </div>
-              <div class="form-group" id="uploadFinancingGroup" hidden>
-                <label for="uploadFinancingCompany">Financing Company <span class="req">*</span></label>
-                <select id="uploadFinancingCompany" class="form-control">
-                  <option value="">Pilih Financing Company</option>
-                  <option value="PKSP">PKSP</option>
-                  <option value="BRI">BRI</option>
-                  <option value="SANF">SANF</option>
-                  <option value="BNF">BNF</option>
-                  <option value="SKBDN">SKBDN</option>
-                  <option value="MANDIRI">MANDIRI</option>
-                  <option value="HSBC">HSBC</option>
-                </select>
-              </div>
-              <div class="form-group">
-                <label for="uploadAlokasi">Alokasi</label>
-                <select id="uploadAlokasi" class="form-control">
-                  <option value="">Pilih status alokasi</option>
-                  <option value="Sudah">Sudah</option>
-                  <option value="Belum">Belum</option>
-                </select>
-              </div>
-              <div class="form-group">
-                <label for="uploadMutasi">Mutasi</label>
-                <select id="uploadMutasi" class="form-control">
-                  <option value="">Pilih status mutasi</option>
-                  <option value="Perlu">Perlu</option>
-                  <option value="Tidak Perlu">Tidak Perlu</option>
-                </select>
-              </div>
-              <div class="form-group">
-                <label for="uploadBillingNumber">Nomor Billing</label>
-                <input type="text" id="uploadBillingNumber" class="form-control" placeholder="Diisi manual nanti" />
-              </div>
-            </div>
-            <div class="plan-form-actions">
-              <button type="submit" class="btn-dark">Simpan Data Deal</button>
-            </div>
-          </form>
-          <div id="dealDetailsFeedback" class="upload-feedback" style="display:none;"></div>
-
-          <!-- JENIS DOKUMEN YANG DIUNGGAH -->
-          <div class="upload-form-grid">
-            <div class="form-group" style="grid-column: 1 / -1;">
-              <label for="uploadDocTypeSelect">Pilih Jenis Dokumen PDF yang Akan Diunggah</label>
-              <select id="uploadDocTypeSelect" class="form-control">
-                <option value="utj_url">UTJ</option>
-                <option value="dp_url">DP</option>
-                <option value="pelunasan_po_url">PELUNASAN/PO</option>
-                <option value="rs_url">RS</option>
-                <option value="inject_support_url">INJECT SUPPORT</option>
-                <option value="sign_pjb_bast_url">SIGN PJB BAST</option>
-                <option value="bast_url">BAST</option>
-                <option value="cetak_invoice_url">CETAK INVOICE</option>
-                <option value="penagihan_leasing_bank_url">PENAGIHAN LEASING/BANK</option>
-                <option value="ar_clear_url">AR CLEAR</option>
-                <option value="penyerahan_invoice_url">PENYERAHAN INVOICE</option>
-              </select>
-            </div>
-          </div>
-
-          <!-- AREA DROPZONE PDF -->
-          <div class="dropzone-area" id="dropzoneArea">
-            <div class="dropzone-icon">
-              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-            </div>
-            <h3>Drag & drop file PDF di sini</h3>
-            <p>atau</p>
-            <div class="dropzone-actions">
-              <button type="button" class="btn-dark" onclick="triggerDedicatedUpload()">Pilih File PDF & Simpan</button>
-            </div>
-            <span class="dropzone-hint">Format: PDF | Maks. 10 MB per file</span>
-          </div>
-
-          <div id="uploadStatusBanner" class="upload-feedback" style="display:none;"></div>
-        </section>
-      </div>
-
-      <!-- VIEW 4: DATA MONITORING & LAPORAN RINGKAS -->
+      <!-- VIEW 3: DATA MONITORING & LAPORAN RINGKAS -->
       <div id="view-monitoring" class="view-section">
         <section class="table-card">
           <div class="table-toolbar">
@@ -443,7 +412,7 @@
                   <th>Customer</th>
                   <th>Model / Wilayah</th>
                   <th>Dokumen</th>
-                  <th>Reminder PIC</th>
+                  <th>Reminder PIC / Tenggat Clear</th>
                 </tr>
               </thead>
               <tbody id="matrixTableBody"></tbody>
@@ -466,31 +435,23 @@
     </main>
   </div>
 
-  <!-- Input File Tersembunyi -->
-  <input type="file" id="hiddenFileInput" accept="application/pdf" hidden />
-
-  <!-- Modal Detail & Preview Dokumen -->
-  <div id="detailModal" class="modal">
-    <div class="modal-content">
-      <div class="modal-header">
-        <div>
-          <h3 id="modalTitle">Detail Dokumen Project</h3>
-          <span id="modalSubtitle" class="modal-sub"></span>
-        </div>
-        <button class="btn-close" onclick="closeModal()">Tutup</button>
-      </div>
-
-      <div class="modal-tabs" id="modalDocTabs"></div>
-
-      <div class="modal-body">
-        <iframe id="pdfViewer" src="" frameborder="0"></iframe>
-        <div id="emptyPdfState" class="empty-pdf-state" style="display:none;">
-          <p>Dokumen ini belum diunggah oleh PIC.</p>
-          <button class="btn-dark" id="modalQuickUploadBtn">Upload Dokumen Sekarang</button>
-        </div>
-      </div>
+  <dialog id="documentStatusDialog" class="status-dialog" aria-labelledby="documentStatusTitle">
+    <h2 id="documentStatusTitle">Status Dokumen</h2>
+    <p id="documentStatusDescription" class="status-dialog-description"></p>
+    <div class="form-group">
+      <label for="documentStatusSelect">Status</label>
+      <select id="documentStatusSelect" class="form-control">
+        <option value="PENDING">Belum dikonfirmasi</option>
+        <option value="CONFIRMED">Sudah dikonfirmasi</option>
+        <option value="IN_PROGRESS">Dalam proses</option>
+      </select>
     </div>
-  </div>
+    <div id="documentStatusFeedback" class="status-dialog-feedback" role="status" hidden></div>
+    <div class="status-dialog-actions">
+      <button type="button" class="btn-secondary" onclick="closeDocumentStatusDialog()">Batal</button>
+      <button type="button" class="btn-dark" id="documentStatusSaveButton" onclick="saveDocumentStatus()">Simpan Status</button>
+    </div>
+  </dialog>
 
   <script src="app.js"></script>
 </body>
