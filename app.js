@@ -24,6 +24,15 @@ const BILLING_DOCUMENTS = [
   { key: 'penyerahan_invoice_url', statusKey: 'penyerahan_invoice_status', label: 'PENYERAHAN INVOICE' }
 ];
 
+const BILLING_REGIONS = ['Sorong', 'Ambon', 'Manokwari'];
+const BILLING_REGION_COLORS = {
+  Sorong: '#2563EB',
+  Ambon: '#0F9D8A',
+  Manokwari: '#8B5CF6',
+  Lainnya: '#64748B'
+};
+let selectedBillingRegion = 'all';
+
 // 1. Navigasi Antar Menu Sidebar
 function switchView(viewName) {
   document.querySelectorAll('.view-section').forEach((el) => el.classList.remove('active'));
@@ -47,7 +56,7 @@ async function loadBillingData() {
     document.getElementById('billingTableBody').innerHTML =
       `<tr><td colspan="6" class="loading-cell">Gagal memuat data: ${escapeHtml(error.message)}</td></tr>`;
     document.getElementById('planBillingTableBody').innerHTML =
-      `<tr><td colspan="8" class="loading-cell">Gagal memuat data: ${escapeHtml(error.message)}</td></tr>`;
+      `<tr><td colspan="9" class="loading-cell">Gagal memuat data: ${escapeHtml(error.message)}</td></tr>`;
     return;
   }
 
@@ -107,11 +116,29 @@ function refreshCurrentBillingMonth() {
 }
 
 function renderSelectedBillingMonth() {
-  const selectedRows = getSelectedPlanRows();
+  const monthlyRows = getSelectedPlanRows();
+  const selectedRows = getSelectedRegionRows(monthlyRows);
   updateSummaryCards(selectedRows);
   applyFilters();
   renderMatrixTable(selectedRows.filter(isDealRecord));
-  renderPlanBillingTable(selectedRows);
+  renderPlanBillingTable(monthlyRows);
+}
+
+function getSelectedRegionRows(rows) {
+  return selectedBillingRegion === 'all'
+    ? rows
+    : rows.filter((row) => row.order_region === selectedBillingRegion);
+}
+
+function setBillingRegion(region) {
+  if (region !== 'all' && !BILLING_REGIONS.includes(region)) {
+    alert('Pilih wilayah pemesanan yang valid.');
+    return;
+  }
+
+  selectedBillingRegion = region;
+  document.getElementById('dashboardBillingRegion').value = region;
+  renderSelectedBillingMonth();
 }
 
 function isDealRecord(row) {
@@ -202,20 +229,23 @@ function updateSummaryCards(rows) {
   document.getElementById('incompletePercent').textContent = `${pct(incomplete)}% dari deal`;
   document.getElementById('notifBadgeCount').textContent = progress + incomplete;
   const amount = rows.reduce((sum, row) => sum + (Number(row.total_price_inc_ppn) || 0), 0);
+  const actualAmount = rows.reduce((sum, row) => sum + (Number(row.actual_amount) || 0), 0);
   document.getElementById('totalPlanAmount').textContent = formatCurrency(amount);
+  document.getElementById('totalActualAmount').textContent = formatCurrency(actualAmount);
   updatePlanAmountTrend(amount);
   renderMonthlyTrendChart();
 }
 
 function updatePlanAmountTrend(currentAmount) {
   const previousMonth = shiftBillingMonth(selectedBillingMonth, -1);
-  const previousAmount = getPlanRows()
-    .filter((row) => getRowBillingMonth(row) === previousMonth)
+  const previousRows = getSelectedRegionRows(getPlanRows()
+    .filter((row) => getRowBillingMonth(row) === previousMonth));
+  const previousAmount = previousRows
     .reduce((sum, row) => sum + (Number(row.total_price_inc_ppn) || 0), 0);
   const trend = document.getElementById('planAmountTrend');
   trend.classList.remove('trend-up', 'trend-down', 'trend-neutral');
 
-  if (!getPlanRows().some((row) => getRowBillingMonth(row) === previousMonth)) {
+  if (previousRows.length === 0) {
     trend.textContent = 'Belum ada data bulan sebelumnya';
     trend.classList.add('trend-neutral');
     return;
@@ -245,21 +275,47 @@ function formatCompactCurrency(value) {
 
 function renderMonthlyTrendChart() {
   const container = document.getElementById('monthlyTrendChart');
-  const totalsByMonth = new Map();
-  getPlanRows().forEach((row) => {
+  const legend = document.getElementById('monthlyTrendLegend');
+  const monthlyRows = getPlanRows();
+  const metrics = [
+    { key: 'plan', label: 'Plan', field: 'total_price_inc_ppn' },
+    { key: 'actual', label: 'Actual', field: 'actual_amount' }
+  ];
+  const regionNames = selectedBillingRegion === 'all'
+    ? [...BILLING_REGIONS]
+    : [selectedBillingRegion];
+  if (selectedBillingRegion === 'all' && monthlyRows.some((row) => !BILLING_REGIONS.includes(row.order_region))) {
+    regionNames.push('Lainnya');
+  }
+  const totalsByRegion = new Map(regionNames.map((region) => [region, new Map()]));
+  monthlyRows.forEach((row) => {
+    const region = BILLING_REGIONS.includes(row.order_region) ? row.order_region : 'Lainnya';
+    const monthTotals = totalsByRegion.get(region);
+    if (!monthTotals) return;
     const month = getRowBillingMonth(row);
-    totalsByMonth.set(
-      month,
-      (totalsByMonth.get(month) || 0) + (Number(row.total_price_inc_ppn) || 0)
-    );
+    const amounts = monthTotals.get(month) || { plan: 0, actual: 0 };
+    amounts.plan += Number(row.total_price_inc_ppn) || 0;
+    amounts.actual += Number(row.actual_amount) || 0;
+    monthTotals.set(month, amounts);
   });
 
-  const points = Array.from({ length: 12 }, (_, index) => {
-    const month = shiftBillingMonth(selectedBillingMonth, index - 11);
-    return { month, amount: totalsByMonth.get(month) || 0 };
-  });
-  if (!points.some((point) => point.amount > 0)) {
-    container.innerHTML = '<p class="chart-empty">Belum ada nilai Plan Billing pada rentang 12 bulan ini.</p>';
+  const series = regionNames.flatMap((region) => metrics.map((metric) => ({
+    region,
+    metric,
+    points: Array.from({ length: 12 }, (_, index) => {
+      const month = shiftBillingMonth(selectedBillingMonth, index - 11);
+      return { month, amount: totalsByRegion.get(region).get(month)?.[metric.key] || 0 };
+    })
+  })));
+  const maximum = Math.max(...series.flatMap((item) => item.points.map((point) => point.amount)));
+  const chartDescription = selectedBillingRegion === 'all'
+    ? 'Tren Plan dan Actual per wilayah'
+    : `Tren Plan dan Actual wilayah ${selectedBillingRegion}`;
+  document.getElementById('monthlyTrendDescription').textContent =
+    `${chartDescription} selama 12 bulan hingga periode yang dipilih. Garis putus-putus menunjukkan Actual.`;
+  if (maximum <= 0) {
+    legend.innerHTML = '';
+    container.innerHTML = '<p class="chart-empty">Belum ada nilai Plan Billing atau Actual Amount pada rentang 12 bulan ini.</p>';
     return;
   }
 
@@ -268,12 +324,6 @@ function renderMonthlyTrendChart() {
   const padding = { top: 16, right: 20, bottom: 46, left: 68 };
   const plotWidth = width - padding.left - padding.right;
   const plotHeight = height - padding.top - padding.bottom;
-  const maximum = Math.max(...points.map((point) => point.amount));
-  const coordinates = points.map((point, index) => ({
-    ...point,
-    x: padding.left + index * plotWidth / (points.length - 1),
-    y: padding.top + plotHeight - point.amount / maximum * plotHeight
-  }));
   const gridLines = Array.from({ length: 5 }, (_, index) => {
     const value = maximum * (4 - index) / 4;
     const y = padding.top + index * plotHeight / 4;
@@ -282,23 +332,48 @@ function renderMonthlyTrendChart() {
       <text class="trend-axis-label" x="${padding.left - 10}" y="${y + 4}" text-anchor="end">${escapeHtml(formatCompactCurrency(value))}</text>
     `;
   }).join('');
-  const line = coordinates.map((point, index) => `${index ? 'L' : 'M'} ${point.x} ${point.y}`).join(' ');
-  const monthLabels = coordinates.map((point, index) => {
-    const anchor = index === 0 ? 'start' : index === coordinates.length - 1 ? 'end' : 'middle';
-    return `<text class="trend-month-label" x="${point.x}" y="${height - 16}" text-anchor="${anchor}">${escapeHtml(formatBillingMonth(point.month, { month: 'short' }))}</text>`;
+  const monthLabels = series[0].points.map((point, index) => {
+    const x = padding.left + index * plotWidth / (series[0].points.length - 1);
+    const anchor = index === 0 ? 'start' : index === series[0].points.length - 1 ? 'end' : 'middle';
+    return `<text class="trend-month-label" x="${x}" y="${height - 16}" text-anchor="${anchor}">${escapeHtml(formatBillingMonth(point.month, { month: 'short' }))}</text>`;
   }).join('');
-  const dataPoints = coordinates.map((point) =>
-    `<circle class="trend-point" cx="${point.x}" cy="${point.y}" r="3.5"><title>${escapeHtml(formatBillingMonth(point.month))}: ${escapeHtml(formatCurrency(point.amount))}</title></circle>`
-  ).join('');
+  const seriesMarkup = series.map((item) => {
+    const color = BILLING_REGION_COLORS[item.region];
+    const coordinates = item.points.map((point, index) => ({
+      ...point,
+      x: padding.left + index * plotWidth / (item.points.length - 1),
+      y: padding.top + plotHeight - point.amount / maximum * plotHeight
+    }));
+    const line = coordinates.map((point, index) => `${index ? 'L' : 'M'} ${point.x} ${point.y}`).join(' ');
+    const dataPoints = coordinates.map((point) =>
+      `<circle class="trend-point" cx="${point.x}" cy="${point.y}" r="3.5" style="stroke:${color}"><title>${escapeHtml(item.region)} — ${item.metric.label} — ${escapeHtml(formatBillingMonth(point.month))}: ${escapeHtml(formatCurrency(point.amount))}</title></circle>`
+    ).join('');
+    const actualClass = item.metric.key === 'actual' ? ' trend-line-actual' : '';
+    return `<path class="trend-line${actualClass}" d="${line}" style="stroke:${color}" />${dataPoints}`;
+  }).join('');
+  legend.innerHTML = regionNames.map((region) => {
+    const regionSeries = series.filter((item) => item.region === region);
+    const planPoints = regionSeries.find((item) => item.metric.key === 'plan').points;
+    const actualPoints = regionSeries.find((item) => item.metric.key === 'actual').points;
+    const planAmount = planPoints[planPoints.length - 1].amount;
+    const actualAmount = actualPoints[actualPoints.length - 1].amount;
+    const color = BILLING_REGION_COLORS[region];
+    return `
+      <div class="trend-region-legend" title="${escapeHtml(region)} — Plan ${escapeHtml(formatCurrency(planAmount))}; Actual ${escapeHtml(formatCurrency(actualAmount))}">
+        <strong class="trend-region-name"><span style="background-color:${color}" aria-hidden="true"></span>${escapeHtml(region)}</strong>
+        <span class="trend-region-value"><span class="trend-legend-swatch" style="--series-color:${color}" aria-hidden="true"></span><span>Plan</span><strong>${escapeHtml(formatCompactCurrency(planAmount))}</strong></span>
+        <span class="trend-region-value"><span class="trend-legend-swatch trend-legend-swatch-actual" style="--series-color:${color}" aria-hidden="true"></span><span>Actual</span><strong>${escapeHtml(formatCompactCurrency(actualAmount))}</strong></span>
+      </div>
+    `;
+  }).join('');
 
   container.innerHTML = `
     <div class="monthly-trend-scroll">
       <svg class="monthly-trend-svg" viewBox="0 0 ${width} ${height}" role="img"
-        aria-label="Grafik tren nilai Plan Billing bulanan selama 12 bulan hingga ${escapeHtml(formatBillingMonth(selectedBillingMonth))}">
-        <title>Tren Plan Billing Bulanan</title>
+        aria-label="${escapeHtml(chartDescription)} selama 12 bulan hingga ${escapeHtml(formatBillingMonth(selectedBillingMonth))}">
+        <title>${escapeHtml(chartDescription)}</title>
         ${gridLines}
-        <path class="trend-line" d="${line}" />
-        ${dataPoints}
+        ${seriesMarkup}
         ${monthLabels}
       </svg>
     </div>
@@ -316,7 +391,7 @@ function applyFilters() {
   const keyword = document.getElementById('searchInput').value.toLowerCase().trim();
   const statusFilter = document.getElementById('statusFilter').value;
 
-  const filtered = getSelectedPlanRows().filter((row) => {
+  const filtered = getSelectedRegionRows(getSelectedPlanRows()).filter((row) => {
     const matchText =
       [row.contract_no, row.sas_no, row.customer, row.customer_code, row.model, row.material_number, row.order_region]
         .some((value) => String(value || '').toLowerCase().includes(keyword));
@@ -367,7 +442,8 @@ function renderDashboardTable(rows) {
       ['Wilayah Pemesanan', row.order_region],
       ['Alokasi', row.alokasi_status],
       ['Mutasi', row.mutasi_status],
-      ['Nomor Billing', row.billing_number]
+      ['Nomor Billing', row.billing_number],
+      ['Actual Amount (pembayaran diterima)', formatCurrency(row.actual_amount)]
     ];
     const detailsCell = isDeal
       ? `<button type="button" class="dashboard-detail-toggle" data-deal-toggle="${rowId}"
@@ -491,7 +567,7 @@ function renderPlanBillingTable(rows) {
   tbody.innerHTML = '';
 
   if (rows.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="8" class="loading-cell">Belum ada data Plan Billing. Isi formulir di atas untuk menambahkan data.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="9" class="loading-cell">Belum ada data Plan Billing. Isi formulir di atas untuk menambahkan data.</td></tr>';
     return;
   }
 
@@ -504,6 +580,7 @@ function renderPlanBillingTable(rows) {
       <td>${escapeHtml(row.order_region || '-')}</td>
       <td>${Number(row.unit_quantity) || 0}</td>
       <td>${row.total_price_inc_ppn != null ? formatCurrency(row.total_price_inc_ppn) : '-'}</td>
+      <td>${formatCurrency(row.actual_amount)}</td>
       <td><span class="status-pill ${isDealRecord(row) ? 'pill-complete' : 'pill-pending'}">${isDealRecord(row) ? 'Deal' : 'Menunggu Deal'}</span></td>
       <td><button class="btn-detail" onclick="editPlanBilling(${Number(row.id)})">Edit</button></td>
     `;
@@ -681,6 +758,7 @@ function resetPlanBillingForm() {
   document.getElementById('planBillingMonth').disabled = false;
   document.getElementById('planBillingMonth').value = selectedBillingMonth;
   document.getElementById('planQuantity').value = '1';
+  document.getElementById('planActualAmount').value = '0';
   document.getElementById('planSaveButton').textContent = 'Simpan Plan Billing';
   document.getElementById('planCancelEdit').hidden = true;
   editingPlanId = null;
@@ -705,6 +783,7 @@ function editPlanBilling(rowId) {
   document.getElementById('planRegion').value = row.order_region || '';
   document.getElementById('planQuantity').value = row.unit_quantity || 1;
   document.getElementById('planUnitPrice').value = row.unit_price_ex_ppn ?? row.unit_price_inc_ppn ?? '';
+  document.getElementById('planActualAmount').value = row.actual_amount ?? 0;
   document.getElementById('planPicDept').value = row.pic_dept === '-' ? '' : row.pic_dept || '';
   document.getElementById('planPicEmail').value = row.pic_email === '-' ? '' : row.pic_email || '';
   document.getElementById('planContract').value = row.contract_no || '';
@@ -752,6 +831,11 @@ async function savePlanBilling() {
     showPlanFeedback('Jumlah unit dan harga per unit harus berupa angka yang valid.', 'error');
     return;
   }
+  const actualAmount = Number(document.getElementById('planActualAmount').value);
+  if (!Number.isFinite(actualAmount) || actualAmount < 0) {
+    showPlanFeedback('Actual Amount harus berupa angka nol atau lebih.', 'error');
+    return;
+  }
 
   const subtotal = quantity * unitPrice;
   const unitPriceIncPpn = Math.round(unitPrice * 1.11 * 100) / 100;
@@ -794,6 +878,7 @@ async function savePlanBilling() {
     unit_price_ex_ppn: unitPrice,
     unit_price_inc_ppn: unitPriceIncPpn,
     total_price_inc_ppn: totalPriceIncPpn,
+    actual_amount: actualAmount,
     billing_month: existingRow
       ? existingRow.billing_month || `${getRowBillingMonth(existingRow)}-01`
       : `${selectedBillingMonth}-01`,
@@ -955,12 +1040,13 @@ function exportToCSV() {
     'Payment Type', 'TOP', 'Financing Company', 'TOD', 'Wilayah Pemesanan',
     'Alokasi', 'Mutasi', 'Nomor Billing', 'Jumlah Unit',
     'Harga per Unit (Ex. PPN)', 'PPN 11%', 'Harga per Unit (Inc. PPN)',
-    'Total (Inc. PPN)', ...BILLING_DOCUMENTS.map((document) => `Status ${document.label}`),
+    'Total Plan (Inc. PPN)', 'Actual Amount (pembayaran diterima)',
+    ...BILLING_DOCUMENTS.map((document) => `Status ${document.label}`),
     'Kategori/Deal'
   ];
   const csvRows = [headers.join(',')];
 
-  getSelectedPlanRows().forEach((r) => {
+  getSelectedRegionRows(getSelectedPlanRows()).forEach((r) => {
     const cat = getRowCategory(r);
     const label = !isDealRecord(r)
       ? 'Menunggu Deal'
@@ -986,6 +1072,7 @@ function exportToCSV() {
       Math.round(Number(r.unit_price_ex_ppn) * Number(r.unit_quantity) * 0.11 * 100) / 100,
       r.unit_price_inc_ppn,
       r.total_price_inc_ppn,
+      r.actual_amount,
       ...BILLING_DOCUMENTS.map((document) => {
         const status = r[document.statusKey] || 'PENDING';
         return status === 'CONFIRMED' ? 'Sudah dikonfirmasi' : status === 'IN_PROGRESS' ? 'Dalam proses' : 'Belum dikonfirmasi';
@@ -997,7 +1084,8 @@ function exportToCSV() {
   const blob = new Blob([csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
-  link.download = `Laporan_Monitoring_Dokumen_${selectedBillingMonth}.csv`;
+  const regionSuffix = selectedBillingRegion === 'all' ? 'Semua_Wilayah' : selectedBillingRegion;
+  link.download = `Laporan_Monitoring_Dokumen_${selectedBillingMonth}_${regionSuffix}.csv`;
   link.click();
 }
 
@@ -1007,6 +1095,7 @@ documentStatusDialog.addEventListener('click', (event) => {
   if (event.target === documentStatusDialog) closeDocumentStatusDialog();
 });
 document.getElementById('dashboardBillingMonth').value = selectedBillingMonth;
+document.getElementById('dashboardBillingRegion').value = selectedBillingRegion;
 document.getElementById('planBillingMonth').value = selectedBillingMonth;
 document.getElementById('planBillingMonthLabel').textContent = formatBillingMonth(selectedBillingMonth);
 document.getElementById('planBillingForm').addEventListener('input', () => {

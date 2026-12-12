@@ -100,9 +100,20 @@
             <h2>Ringkasan Plan Billing</h2>
             <p>Periode awal mengikuti waktu WIB (Jakarta) dan diperbarui otomatis. Pilih bulan lain untuk melihat arsip.</p>
           </div>
-          <div class="form-group">
-            <label for="dashboardBillingMonth">Periode Plan Billing</label>
-            <input type="month" id="dashboardBillingMonth" class="form-control" onchange="setBillingMonth(this.value)" />
+          <div class="dashboard-period-controls">
+            <div class="form-group">
+              <label for="dashboardBillingMonth">Periode Plan Billing</label>
+              <input type="month" id="dashboardBillingMonth" class="form-control" onchange="setBillingMonth(this.value)" />
+            </div>
+            <div class="form-group">
+              <label for="dashboardBillingRegion">Wilayah Pemesanan</label>
+              <select id="dashboardBillingRegion" class="form-control" onchange="setBillingRegion(this.value)">
+                <option value="all">Semua Wilayah</option>
+                <option value="Sorong">Sorong</option>
+                <option value="Ambon">Ambon</option>
+                <option value="Manokwari">Manokwari</option>
+              </select>
+            </div>
           </div>
         </section>
 
@@ -126,6 +137,17 @@
               <span class="stat-label">Total Amount Plan Billing</span>
               <strong class="stat-value stat-value-currency" id="totalPlanAmount">Rp0</strong>
               <span class="stat-sub trend-neutral" id="planAmountTrend">Belum ada data bulan sebelumnya</span>
+            </div>
+          </div>
+
+          <div class="stat-card stat-card-static card-teal">
+            <div class="stat-icon icon-teal">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h4l3 8 4-16 3 8h4"/><path d="M4 4h16v16H4z" opacity=".25"/></svg>
+            </div>
+            <div class="stat-details">
+              <span class="stat-label">Total Actual Amount</span>
+              <strong class="stat-value stat-value-currency" id="totalActualAmount">Rp0</strong>
+              <span class="stat-sub text-teal">Pembayaran diterima</span>
             </div>
           </div>
 
@@ -168,10 +190,10 @@
             <div class="toolbar-title">
               <div>
                 <h2>Tren Plan Billing Bulanan</h2>
-                <p class="table-help-text">Total nilai per bulan selama 12 bulan hingga periode yang dipilih.</p>
+                <p class="table-help-text" id="monthlyTrendDescription">Tren Plan dan Actual per wilayah selama 12 bulan hingga periode yang dipilih.</p>
               </div>
             </div>
-            <span class="trend-legend"><span aria-hidden="true"></span> Total plan (Inc. PPN)</span>
+            <div id="monthlyTrendLegend" class="trend-legend" aria-label="Nilai plan per wilayah pada periode terpilih"></div>
           </div>
           <div id="monthlyTrendChart" class="monthly-trend-chart" aria-live="polite"></div>
         </section>
@@ -275,6 +297,11 @@
               <div class="form-group">
                 <label for="planUnitPrice">Harga Jual per Unit<span class="req">*</span></label>
                 <input type="number" id="planUnitPrice" class="form-control" min="0" step="0.01" required oninput="updatePlanPricePreview()" />
+              </div>
+              <div class="form-group">
+                <label for="planActualAmount">Actual Amount (Pembayaran Diterima)</label>
+                <input type="number" id="planActualAmount" class="form-control" min="0" step="0.01" value="0" />
+                <small class="field-hint">Isi pembayaran yang diterima pada periode plan ini; masukkan 0 jika belum ada pembayaran.</small>
               </div>
               <div class="form-group">
                 <label for="planPicDept">PIC BC</label>
@@ -382,13 +409,14 @@
                   <th>TOD</th>
                   <th>Wilayah Pemesanan</th>
                   <th>Jumlah</th>
-                  <th>Total (Inc. PPN)</th>
+                  <th>Total Plan (Inc. PPN)</th>
+                  <th>Actual Amount</th>
                   <th>Status Deal</th>
                   <th>Aksi</th>
                 </tr>
               </thead>
               <tbody id="planBillingTableBody">
-                <tr><td colspan="8" class="loading-cell">Memuat data Plan Billing...</td></tr>
+                <tr><td colspan="9" class="loading-cell">Memuat data Plan Billing...</td></tr>
               </tbody>
             </table>
           </div>
