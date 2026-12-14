@@ -35,6 +35,10 @@
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
           <span>Data Monitoring</span>
         </button>
+        <button class="nav-item" data-view="monitoring-ar" onclick="switchView('monitoring-ar')">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-5 5"/><circle cx="19" cy="5" r="2"/></svg>
+          <span>Monitoring AR</span>
+        </button>
         <button class="nav-item" data-view="laporan" onclick="switchView('laporan')">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
           <span>Laporan</span>
@@ -136,7 +140,6 @@
             <div class="stat-details">
               <span class="stat-label">Total Amount Plan Billing</span>
               <strong class="stat-value stat-value-currency" id="totalPlanAmount">Rp0</strong>
-              <span class="stat-sub text-blue" id="totalPlanQuantity">0 unit direncanakan bulan ini</span>
               <span class="stat-sub trend-neutral" id="planAmountTrend">Belum ada data bulan sebelumnya</span>
             </div>
           </div>
@@ -148,7 +151,7 @@
             <div class="stat-details">
               <span class="stat-label">Total Actual Amount</span>
               <strong class="stat-value stat-value-currency" id="totalActualAmount">Rp0</strong>
-              <span class="stat-sub text-teal">Pembayaran diterima</span>
+              <span class="stat-sub text-teal">Nominal invoice yang terbit pada periode ini</span>
             </div>
           </div>
 
@@ -300,11 +303,6 @@
                 <input type="number" id="planUnitPrice" class="form-control" min="0" step="0.01" required oninput="updatePlanPricePreview()" />
               </div>
               <div class="form-group">
-                <label for="planActualAmount">Actual Amount (Pembayaran Diterima)</label>
-                <input type="number" id="planActualAmount" class="form-control" min="0" step="0.01" value="0" />
-                <small class="field-hint">Isi pembayaran yang diterima pada periode plan ini; masukkan 0 jika belum ada pembayaran.</small>
-              </div>
-              <div class="form-group">
                 <label for="planPicDept">PIC BC</label>
                 <input type="text" id="planPicDept" class="form-control" placeholder="Isi Nama PIC BC" />
               </div>
@@ -363,10 +361,6 @@
                   <option value="Tidak Perlu">Tidak Perlu</option>
                 </select>
               </div>
-              <div class="form-group">
-                <label for="planBillingNumber">Nomor Billing</label>
-                <input type="text" id="planBillingNumber" class="form-control" placeholder="Diisi manual nanti" />
-              </div>
               <div class="plan-total-preview">
                 <div class="plan-price-line">
                   <span>Subtotal sebelum PPN</span>
@@ -411,7 +405,7 @@
                   <th>Wilayah Pemesanan</th>
                   <th>Jumlah Unit</th>
                   <th>Total Plan (Inc. PPN)</th>
-                  <th>Actual Amount</th>
+                  <th>Billing Terbit</th>
                   <th>Status Deal</th>
                   <th>Aksi</th>
                 </tr>
@@ -450,6 +444,113 @@
         </section>
       </div>
 
+      <div id="view-monitoring-ar" class="view-section">
+        <div id="arLoadFeedback" class="ar-feedback" role="status" hidden></div>
+
+        <section class="table-card ar-summary-card">
+          <div class="table-toolbar">
+            <div class="toolbar-title">
+              <div>
+                <h2>Ringkasan Aging Piutang</h2>
+                <p class="table-help-text">Sisa piutang dihitung dari nilai invoice dikurangi pembayaran yang sudah diterima.</p>
+              </div>
+            </div>
+          </div>
+          <div class="ar-summary-grid">
+            <div class="ar-summary-item ar-summary-total">
+              <span>Total Sisa Piutang</span>
+              <strong id="arOutstandingTotal">Rp0</strong>
+            </div>
+            <div class="ar-summary-item">
+              <span>0–30 Hari</span>
+              <strong id="arAge0to30">Rp0</strong>
+            </div>
+            <div class="ar-summary-item">
+              <span>31–60 Hari</span>
+              <strong id="arAge31to60">Rp0</strong>
+            </div>
+            <div class="ar-summary-item">
+              <span>61–90 Hari</span>
+              <strong id="arAge61to90">Rp0</strong>
+            </div>
+            <div class="ar-summary-item ar-summary-overdue">
+              <span>&gt;90 Hari</span>
+              <strong id="arAgeOver90">Rp0</strong>
+            </div>
+          </div>
+        </section>
+
+        <section class="upload-page-card ar-entry-card">
+          <div class="upload-page-header">
+            <div>
+              <h2>Catat Invoice per Unit</h2>
+              <p>Satu unit dicatat dengan satu nomor billing dan tanggal terbit. Nilai invoice otomatis mengikuti harga jual per unit, tetapi dapat disesuaikan.</p>
+              <p>Nomor billing dan Actual Amount lama tetap tersimpan, tetapi tidak dipindahkan ke AR karena tanggal invoice dan pembayaran historis tidak tersedia.</p>
+            </div>
+          </div>
+          <form id="arInvoiceForm" onsubmit="event.preventDefault(); saveArInvoice();">
+            <div class="plan-form-grid">
+              <div class="form-group">
+                <label for="arPlanSelect">Plan Billing <span class="req">*</span></label>
+                <select id="arPlanSelect" class="form-control" required onchange="updateArInvoicePreview()">
+                  <option value="">Pilih Plan Billing</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label>Unit yang ditagih</label>
+                <div id="arInvoiceUnitLabel" class="ar-unit-preview">Pilih Plan Billing terlebih dahulu</div>
+              </div>
+              <div class="form-group">
+                <label for="arInvoiceNumber">Nomor Billing <span class="req">*</span></label>
+                <input type="text" id="arInvoiceNumber" class="form-control" required />
+              </div>
+              <div class="form-group">
+                <label for="arInvoiceDate">Tanggal Terbit <span class="req">*</span></label>
+                <input type="date" id="arInvoiceDate" class="form-control" required />
+              </div>
+              <div class="form-group">
+                <label for="arInvoiceAmount">Nominal Invoice <span class="req">*</span></label>
+                <input type="number" id="arInvoiceAmount" class="form-control" min="0.01" step="0.01" required />
+              </div>
+            </div>
+            <div class="plan-form-actions">
+              <button type="submit" class="btn-dark" id="arInvoiceSaveButton">Simpan Invoice</button>
+            </div>
+          </form>
+          <div id="arInvoiceFeedback" class="upload-feedback" role="status" aria-live="polite" style="display:none;"></div>
+        </section>
+
+        <section class="table-card ar-invoices-card">
+          <div class="table-toolbar">
+            <div class="toolbar-title">
+              <div>
+                <h2>Daftar Invoice & Umur Piutang</h2>
+                <p class="table-help-text">Invoice yang belum lunas tetap memakai nomor billing yang sama; pembayaran dicatat sebagai transaksi terpisah.</p>
+              </div>
+            </div>
+          </div>
+          <div class="table-responsive">
+            <table>
+              <thead>
+                <tr>
+                  <th>Nomor Billing</th>
+                  <th>Customer / Unit</th>
+                  <th>Tanggal Terbit</th>
+                  <th>Nominal Invoice</th>
+                  <th>Pembayaran</th>
+                  <th>Sisa Piutang</th>
+                  <th>Aging</th>
+                  <th>Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="arInvoiceTableBody">
+                <tr><td colspan="8" class="loading-cell">Memuat data Monitoring AR...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
       <div id="view-laporan" class="view-section">
         <section class="upload-page-card">
           <div class="upload-page-header">
@@ -480,6 +581,30 @@
       <button type="button" class="btn-secondary" onclick="closeDocumentStatusDialog()">Batal</button>
       <button type="button" class="btn-dark" id="documentStatusSaveButton" onclick="saveDocumentStatus()">Simpan Status</button>
     </div>
+  </dialog>
+
+  <dialog id="arPaymentDialog" class="status-dialog" aria-labelledby="arPaymentTitle">
+    <h2 id="arPaymentTitle">Catat Pembayaran AR</h2>
+    <p id="arPaymentDescription" class="status-dialog-description"></p>
+    <form id="arPaymentForm" onsubmit="event.preventDefault(); saveArPayment();">
+      <div class="form-group">
+        <label for="arPaymentDate">Tanggal Pembayaran <span class="req">*</span></label>
+        <input type="date" id="arPaymentDate" class="form-control" required />
+      </div>
+      <div class="form-group">
+        <label for="arPaymentAmount">Nominal Dibayar <span class="req">*</span></label>
+        <input type="number" id="arPaymentAmount" class="form-control" min="0.01" step="0.01" required />
+      </div>
+      <div class="form-group">
+        <label for="arPaymentNotes">Catatan</label>
+        <input type="text" id="arPaymentNotes" class="form-control" maxlength="500" />
+      </div>
+      <div id="arPaymentFeedback" class="status-dialog-feedback" role="status" hidden></div>
+      <div class="status-dialog-actions">
+        <button type="button" class="btn-secondary" onclick="closeArPaymentDialog()">Batal</button>
+        <button type="submit" class="btn-dark" id="arPaymentSaveButton">Simpan Pembayaran</button>
+      </div>
+    </form>
   </dialog>
 
   <script src="app.js"></script>

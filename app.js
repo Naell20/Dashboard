@@ -4,8 +4,12 @@ const SUPABASE_ANON_KEY = 'sb_publishable_1PFE4O0EfJTgHPqbPjjTdA_f4pFRMc1';
 const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
 let allBillingRows = [];
+let allArInvoices = [];
+let allArPayments = [];
+let arLoadError = '';
 let editingPlanId = null;
 let activeDocumentStatus = null;
+let activeArPaymentInvoiceId = null;
 let selectedBillingMonth = getJakartaMonth();
 let followsCurrentBillingMonth = true;
 let planFormHasUnsavedChanges = false;
@@ -61,7 +65,33 @@ async function loadBillingData() {
   }
 
   allBillingRows = data || [];
+  await loadArData();
   renderSelectedBillingMonth();
+  renderArMonitoring();
+}
+
+async function loadArData() {
+  try {
+    const [invoiceResult, paymentResult] = await Promise.all([
+      supabaseClient.from('ar_invoices').select('*').order('invoice_date', { ascending: false }),
+      supabaseClient.from('ar_payments').select('*').order('payment_date', { ascending: false })
+    ]);
+
+    if (invoiceResult.error || paymentResult.error) {
+      arLoadError = invoiceResult.error?.message || paymentResult.error?.message || 'Data Monitoring AR gagal dimuat.';
+      allArInvoices = [];
+      allArPayments = [];
+      return;
+    }
+
+    allArInvoices = invoiceResult.data || [];
+    allArPayments = paymentResult.data || [];
+    arLoadError = '';
+  } catch (error) {
+    arLoadError = `Koneksi gagal saat memuat Monitoring AR: ${error.message}`;
+    allArInvoices = [];
+    allArPayments = [];
+  }
 }
 
 function getPlanRows() {
@@ -176,6 +206,15 @@ function formatCurrency(value) {
   }).format(Number(value) || 0);
 }
 
+function formatArDate(dateValue) {
+  return new Intl.DateTimeFormat('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC'
+  }).format(new Date(`${dateValue}T00:00:00Z`));
+}
+
 function getJakartaDate() {
   return new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
@@ -229,12 +268,20 @@ function updateSummaryCards(rows) {
   document.getElementById('incompletePercent').textContent = `${pct(incomplete)}% dari deal`;
   document.getElementById('notifBadgeCount').textContent = progress + incomplete;
   const amount = rows.reduce((sum, row) => sum + (Number(row.total_price_inc_ppn) || 0), 0);
-  const unitQuantity = rows.reduce((sum, row) => sum + (Number(row.unit_quantity) || 0), 0);
-  const actualAmount = rows.reduce((sum, row) => sum + (Number(row.actual_amount) || 0), 0);
+  const actualAmount = allArInvoices
+    .filter((invoice) => {
+      if (invoice.invoice_date?.slice(0, 7) !== selectedBillingMonth) return false;
+      const plan = allBillingRows.find((row) =>
+        Number(row.id) === Number(invoice.billing_monitoring_id)
+      );
+      return plan && (
+        selectedBillingRegion === 'all' || plan.order_region === selectedBillingRegion
+      );
+    })
+    .reduce((sum, invoice) => sum + (Number(invoice.invoice_amount) || 0), 0);
   document.getElementById('totalPlanAmount').textContent = formatCurrency(amount);
-  document.getElementById('totalPlanQuantity').textContent =
-    `${new Intl.NumberFormat('id-ID').format(unitQuantity)} unit direncanakan bulan ini`;
-  document.getElementById('totalActualAmount').textContent = formatCurrency(actualAmount);
+  document.getElementById('totalActualAmount').textContent =
+    arLoadError ? '—' : formatCurrency(actualAmount);
   updatePlanAmountTrend(amount);
   renderMonthlyTrendChart();
 }
@@ -282,12 +329,12 @@ function renderMonthlyTrendChart() {
   const monthlyRows = getPlanRows();
   const metrics = [
     { key: 'plan', label: 'Plan', field: 'total_price_inc_ppn' },
-    { key: 'actual', label: 'Actual', field: 'actual_amount' }
+    { key: 'actual', label: 'Actual', field: 'invoice_amount' }
   ];
   const regionNames = selectedBillingRegion === 'all'
     ? [...BILLING_REGIONS]
     : [selectedBillingRegion];
-  if (selectedBillingRegion === 'all' && monthlyRows.some((row) => !BILLING_REGIONS.includes(row.order_region))) {
+  if (selectedBillingRegion === 'all' && allBillingRows.some((row) => !BILLING_REGIONS.includes(row.order_region))) {
     regionNames.push('Lainnya');
   }
   const totalsByRegion = new Map(regionNames.map((region) => [region, new Map()]));
@@ -296,9 +343,20 @@ function renderMonthlyTrendChart() {
     const monthTotals = totalsByRegion.get(region);
     if (!monthTotals) return;
     const month = getRowBillingMonth(row);
-    const amounts = monthTotals.get(month) || { plan: 0, actual: 0 };
+    const amounts = monthTotals.get(month) || { plan: 0, actual: 0, units: 0 };
     amounts.plan += Number(row.total_price_inc_ppn) || 0;
-    amounts.actual += Number(row.actual_amount) || 0;
+    amounts.units += Number(row.unit_quantity) || 0;
+    monthTotals.set(month, amounts);
+  });
+  allArInvoices.forEach((invoice) => {
+    const planRow = allBillingRows.find((row) => Number(row.id) === Number(invoice.billing_monitoring_id));
+    if (!planRow || !invoice.invoice_date) return;
+    const region = BILLING_REGIONS.includes(planRow.order_region) ? planRow.order_region : 'Lainnya';
+    const monthTotals = totalsByRegion.get(region);
+    if (!monthTotals) return;
+    const month = invoice.invoice_date.slice(0, 7);
+    const amounts = monthTotals.get(month) || { plan: 0, actual: 0, units: 0 };
+    amounts.actual += Number(invoice.invoice_amount) || 0;
     monthTotals.set(month, amounts);
   });
 
@@ -310,14 +368,33 @@ function renderMonthlyTrendChart() {
       return { month, amount: totalsByRegion.get(region).get(month)?.[metric.key] || 0 };
     })
   })));
+  const renderRegionLegend = () => regionNames.map((region) => {
+    const regionSeries = series.filter((item) => item.region === region);
+    const planPoints = regionSeries.find((item) => item.metric.key === 'plan').points;
+    const actualPoints = regionSeries.find((item) => item.metric.key === 'actual').points;
+    const planAmount = planPoints[planPoints.length - 1].amount;
+    const actualAmount = actualPoints[actualPoints.length - 1].amount;
+    const actualDisplay = arLoadError ? '—' : formatCompactCurrency(actualAmount);
+    const unitQuantity = totalsByRegion.get(region).get(selectedBillingMonth)?.units || 0;
+    const color = BILLING_REGION_COLORS[region];
+    return `
+      <div class="trend-region-legend" title="${escapeHtml(region)} — Plan ${escapeHtml(formatCurrency(planAmount))}; Actual ${arLoadError ? 'gagal dimuat' : escapeHtml(formatCurrency(actualAmount))}; Unit ${escapeHtml(String(unitQuantity))}">
+        <strong class="trend-region-name"><span style="background-color:${color}" aria-hidden="true"></span>${escapeHtml(region)}</strong>
+        <span class="trend-region-value"><span class="trend-legend-swatch" style="--series-color:${color}" aria-hidden="true"></span><span>Plan</span><strong>${escapeHtml(formatCompactCurrency(planAmount))}</strong></span>
+        <span class="trend-region-value"><span class="trend-legend-swatch trend-legend-swatch-actual" style="--series-color:${color}" aria-hidden="true"></span><span>Actual</span><strong>${escapeHtml(actualDisplay)}</strong></span>
+        <span class="trend-region-value"><span class="trend-region-unit-marker" aria-hidden="true"></span><span>Jumlah Unit</span><strong>${escapeHtml(new Intl.NumberFormat('id-ID').format(unitQuantity))} unit</strong></span>
+      </div>
+    `;
+  }).join('');
   const maximum = Math.max(...series.flatMap((item) => item.points.map((point) => point.amount)));
   const chartDescription = selectedBillingRegion === 'all'
     ? 'Tren Plan dan Actual per wilayah'
     : `Tren Plan dan Actual wilayah ${selectedBillingRegion}`;
-  document.getElementById('monthlyTrendDescription').textContent =
-    `${chartDescription} selama 12 bulan hingga periode yang dipilih.`;
+  document.getElementById('monthlyTrendDescription').textContent = arLoadError
+    ? `${chartDescription} selama 12 bulan hingga periode yang dipilih. Data Actual AR gagal dimuat.`
+    : `${chartDescription} selama 12 bulan hingga periode yang dipilih.`;
   if (maximum <= 0) {
-    legend.innerHTML = '';
+    legend.innerHTML = renderRegionLegend();
     container.innerHTML = '<p class="chart-empty">Belum ada nilai Plan Billing atau Actual Amount pada rentang 12 bulan ini.</p>';
     return;
   }
@@ -341,6 +418,7 @@ function renderMonthlyTrendChart() {
     return `<text class="trend-month-label" x="${x}" y="${height - 16}" text-anchor="${anchor}">${escapeHtml(formatBillingMonth(point.month, { month: 'short' }))}</text>`;
   }).join('');
   const seriesMarkup = series.map((item) => {
+    if (arLoadError && item.metric.key === 'actual') return '';
     const color = BILLING_REGION_COLORS[item.region];
     const coordinates = item.points.map((point, index) => ({
       ...point,
@@ -354,21 +432,7 @@ function renderMonthlyTrendChart() {
     const actualClass = item.metric.key === 'actual' ? ' trend-line-actual' : '';
     return `<path class="trend-line${actualClass}" d="${line}" style="stroke:${color}" />${dataPoints}`;
   }).join('');
-  legend.innerHTML = regionNames.map((region) => {
-    const regionSeries = series.filter((item) => item.region === region);
-    const planPoints = regionSeries.find((item) => item.metric.key === 'plan').points;
-    const actualPoints = regionSeries.find((item) => item.metric.key === 'actual').points;
-    const planAmount = planPoints[planPoints.length - 1].amount;
-    const actualAmount = actualPoints[actualPoints.length - 1].amount;
-    const color = BILLING_REGION_COLORS[region];
-    return `
-      <div class="trend-region-legend" title="${escapeHtml(region)} — Plan ${escapeHtml(formatCurrency(planAmount))}; Actual ${escapeHtml(formatCurrency(actualAmount))}">
-        <strong class="trend-region-name"><span style="background-color:${color}" aria-hidden="true"></span>${escapeHtml(region)}</strong>
-        <span class="trend-region-value"><span class="trend-legend-swatch" style="--series-color:${color}" aria-hidden="true"></span><span>Plan</span><strong>${escapeHtml(formatCompactCurrency(planAmount))}</strong></span>
-        <span class="trend-region-value"><span class="trend-legend-swatch trend-legend-swatch-actual" style="--series-color:${color}" aria-hidden="true"></span><span>Actual</span><strong>${escapeHtml(formatCompactCurrency(actualAmount))}</strong></span>
-      </div>
-    `;
-  }).join('');
+  legend.innerHTML = renderRegionLegend();
 
   container.innerHTML = `
     <div class="monthly-trend-scroll">
@@ -445,8 +509,8 @@ function renderDashboardTable(rows) {
       ['Wilayah Pemesanan', row.order_region],
       ['Alokasi', row.alokasi_status],
       ['Mutasi', row.mutasi_status],
-      ['Nomor Billing', row.billing_number],
-      ['Actual Amount (pembayaran diterima)', formatCurrency(row.actual_amount)]
+      ['Nomor Billing lama (belum dimigrasi)', row.billing_number],
+      ['Actual Amount lama (tidak masuk Monitoring AR)', formatCurrency(row.actual_amount)]
     ];
     const detailsCell = isDeal
       ? `<button type="button" class="dashboard-detail-toggle" data-deal-toggle="${rowId}"
@@ -583,12 +647,350 @@ function renderPlanBillingTable(rows) {
       <td>${escapeHtml(row.order_region || '-')}</td>
       <td>${Number(row.unit_quantity) || 0}</td>
       <td>${row.total_price_inc_ppn != null ? formatCurrency(row.total_price_inc_ppn) : '-'}</td>
-      <td>${formatCurrency(row.actual_amount)}</td>
+      <td>${getPlanInvoiceCount(row.id)} / ${Number(row.unit_quantity) || 0} unit</td>
       <td><span class="status-pill ${isDealRecord(row) ? 'pill-complete' : 'pill-pending'}">${isDealRecord(row) ? 'Deal' : 'Menunggu Deal'}</span></td>
       <td><button class="btn-detail" onclick="editPlanBilling(${Number(row.id)})">Edit</button></td>
     `;
     tbody.appendChild(tr);
   });
+}
+
+function getPlanInvoiceCount(planId) {
+  return allArInvoices.filter((invoice) =>
+    Number(invoice.billing_monitoring_id) === Number(planId)
+  ).length;
+}
+
+function getNextArUnitNumber(planId, quantity) {
+  const invoicedUnits = new Set(allArInvoices
+    .filter((invoice) => Number(invoice.billing_monitoring_id) === Number(planId))
+    .map((invoice) => Number(invoice.unit_number)));
+  for (let unitNumber = 1; unitNumber <= quantity; unitNumber++) {
+    if (!invoicedUnits.has(unitNumber)) return unitNumber;
+  }
+  return null;
+}
+
+function getArPaymentTotal(invoiceId) {
+  return allArPayments
+    .filter((payment) => Number(payment.invoice_id) === Number(invoiceId))
+    .reduce((sum, payment) => sum + Math.round((Number(payment.amount) || 0) * 100), 0) / 100;
+}
+
+function getArOutstanding(invoice) {
+  const invoiceCents = Math.round((Number(invoice.invoice_amount) || 0) * 100);
+  const paidCents = Math.round(getArPaymentTotal(invoice.id) * 100);
+  return Math.max(0, invoiceCents - paidCents) / 100;
+}
+
+function getArAgeDays(invoiceDate) {
+  const [year, month, day] = invoiceDate.split('-').map(Number);
+  const [todayYear, todayMonth, todayDay] = getJakartaDate().split('-').map(Number);
+  const invoiceDay = Date.UTC(year, month - 1, day);
+  const today = Date.UTC(todayYear, todayMonth - 1, todayDay);
+  return Math.max(0, Math.floor((today - invoiceDay) / 86400000));
+}
+
+function getArAgingLabel(days) {
+  if (days <= 30) return '0–30 Hari';
+  if (days <= 60) return '31–60 Hari';
+  if (days <= 90) return '61–90 Hari';
+  return '>90 Hari';
+}
+
+function populateArPlanSelect() {
+  const select = document.getElementById('arPlanSelect');
+  if (!select) return;
+  const selectedPlanId = select.value;
+  select.replaceChildren(new Option('Pilih Plan Billing', ''));
+
+  allBillingRows
+    .filter((row) => row.deal_status !== 'NO_DEAL')
+    .forEach((row) => {
+      const quantity = Number(row.unit_quantity) || 0;
+      const invoiceCount = getPlanInvoiceCount(row.id);
+      if (quantity <= invoiceCount) return;
+      const option = new Option(
+        `${row.customer || 'Tanpa Customer'} — ${row.model || 'Tanpa Model'} (${invoiceCount}/${quantity} unit ditagih)`,
+        String(row.id)
+      );
+      select.add(option);
+    });
+
+  if ([...select.options].some((option) => option.value === selectedPlanId)) {
+    select.value = selectedPlanId;
+  }
+  updateArInvoicePreview();
+}
+
+function updateArInvoicePreview() {
+  const planId = Number(document.getElementById('arPlanSelect').value);
+  const row = allBillingRows.find((item) => Number(item.id) === planId);
+  const unitLabel = document.getElementById('arInvoiceUnitLabel');
+  const amountInput = document.getElementById('arInvoiceAmount');
+  if (!row) {
+    unitLabel.textContent = 'Pilih Plan Billing terlebih dahulu';
+    amountInput.value = '';
+    return;
+  }
+
+  const quantity = Number(row.unit_quantity) || 0;
+  const unitNumber = getNextArUnitNumber(row.id, quantity);
+  if (!unitNumber) {
+    unitLabel.textContent = 'Semua unit pada Plan Billing ini sudah memiliki invoice';
+    amountInput.value = '';
+    return;
+  }
+
+  unitLabel.textContent = `Unit ${unitNumber} dari ${quantity}`;
+  const unitAmount = Number(row.unit_price_inc_ppn) ||
+    (Number(row.total_price_inc_ppn) || 0) / quantity;
+  amountInput.value = unitAmount > 0 ? unitAmount.toFixed(2) : '';
+}
+
+function renderArMonitoring() {
+  const feedback = document.getElementById('arLoadFeedback');
+  const tbody = document.getElementById('arInvoiceTableBody');
+  if (!feedback || !tbody) return;
+
+  populateArPlanSelect();
+  feedback.hidden = !arLoadError;
+  feedback.classList.toggle('ar-feedback-error', Boolean(arLoadError));
+  feedback.textContent = arLoadError
+    ? `Monitoring AR gagal dimuat. Pastikan monitoring AR.sql sudah dijalankan dan akses Supabase diizinkan. Detail: ${arLoadError}`
+    : '';
+
+  if (arLoadError) {
+    ['arOutstandingTotal', 'arAge0to30', 'arAge31to60', 'arAge61to90', 'arAgeOver90']
+      .forEach((id) => { document.getElementById(id).textContent = '—'; });
+    tbody.innerHTML = `<tr><td colspan="8" class="loading-cell">Gagal memuat data Monitoring AR: ${escapeHtml(arLoadError)}</td></tr>`;
+    return;
+  }
+
+  const totals = {
+    outstanding: 0,
+    '0–30 Hari': 0,
+    '31–60 Hari': 0,
+    '61–90 Hari': 0,
+    '>90 Hari': 0
+  };
+  allArInvoices.forEach((invoice) => {
+    const outstanding = getArOutstanding(invoice);
+    if (outstanding <= 0) return;
+    const ageLabel = getArAgingLabel(getArAgeDays(invoice.invoice_date));
+    totals.outstanding += outstanding;
+    totals[ageLabel] += outstanding;
+  });
+  document.getElementById('arOutstandingTotal').textContent = formatCurrency(totals.outstanding);
+  document.getElementById('arAge0to30').textContent = formatCurrency(totals['0–30 Hari']);
+  document.getElementById('arAge31to60').textContent = formatCurrency(totals['31–60 Hari']);
+  document.getElementById('arAge61to90').textContent = formatCurrency(totals['61–90 Hari']);
+  document.getElementById('arAgeOver90').textContent = formatCurrency(totals['>90 Hari']);
+
+  if (allArInvoices.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="8" class="loading-cell">Belum ada invoice AR. Catat invoice per unit setelah nomor billing terbit.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = allArInvoices.map((invoice) => {
+    const plan = allBillingRows.find((row) => Number(row.id) === Number(invoice.billing_monitoring_id));
+    const paidAmount = getArPaymentTotal(invoice.id);
+    const outstanding = getArOutstanding(invoice);
+    const ageLabel = outstanding > 0 ? getArAgingLabel(getArAgeDays(invoice.invoice_date)) : 'Lunas';
+    const invoicePayments = allArPayments
+      .filter((payment) => Number(payment.invoice_id) === Number(invoice.id))
+      .sort((left, right) => right.payment_date.localeCompare(left.payment_date));
+    const paymentHistory = invoicePayments.slice(0, 2).map((payment) =>
+      `${formatArDate(payment.payment_date)}: ${formatCurrency(payment.amount)}`
+    );
+    if (invoicePayments.length > paymentHistory.length) {
+      paymentHistory.push(`+${invoicePayments.length - paymentHistory.length} pembayaran lainnya`);
+    }
+    return `
+      <tr data-ar-invoice-id="${Number(invoice.id)}">
+        <td>${escapeHtml(invoice.billing_number)}</td>
+        <td>${escapeHtml(plan?.customer || 'Plan tidak ditemukan')}<small class="table-subtext">${escapeHtml(plan?.model || '')} — Unit ${Number(invoice.unit_number)}</small></td>
+        <td>${escapeHtml(formatArDate(invoice.invoice_date))}</td>
+        <td>${formatCurrency(invoice.invoice_amount)}</td>
+        <td>${formatCurrency(paidAmount)}${paymentHistory.length ? `<small class="table-subtext">${paymentHistory.map(escapeHtml).join('<br>')}</small>` : ''}</td>
+        <td>${formatCurrency(outstanding)}</td>
+        <td><span class="status-pill ${outstanding > 0 ? 'pill-pending' : 'pill-complete'}">${escapeHtml(ageLabel)}</span></td>
+        <td><button class="btn-detail" ${outstanding <= 0 ? 'disabled' : ''} onclick="openArPaymentDialog(${Number(invoice.id)})">${outstanding > 0 ? 'Catat Pembayaran' : 'Lunas'}</button></td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function showArInvoiceFeedback(message, type = 'info') {
+  const feedback = document.getElementById('arInvoiceFeedback');
+  feedback.style.display = 'block';
+  feedback.style.backgroundColor = type === 'success' ? '#DCFCE7' : type === 'error' ? '#FEE2E2' : '#FEF3C7';
+  feedback.style.color = type === 'success' ? '#15803D' : type === 'error' ? '#B91C1C' : '#92400E';
+  feedback.textContent = message;
+  feedback.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+async function saveArInvoice() {
+  const form = document.getElementById('arInvoiceForm');
+  if (!form.reportValidity()) {
+    showArInvoiceFeedback('Lengkapi Plan Billing, nomor billing, tanggal terbit, dan nominal invoice.', 'error');
+    return;
+  }
+  if (arLoadError) {
+    showArInvoiceFeedback(`Data Monitoring AR belum dapat dimuat: ${arLoadError}`, 'error');
+    return;
+  }
+
+  const planId = Number(document.getElementById('arPlanSelect').value);
+  const plan = allBillingRows.find((row) => Number(row.id) === planId);
+  const billingNumber = document.getElementById('arInvoiceNumber').value.trim();
+  const invoiceDate = document.getElementById('arInvoiceDate').value;
+  const invoiceAmount = Number(document.getElementById('arInvoiceAmount').value);
+  if (!plan || plan.deal_status === 'NO_DEAL') {
+    showArInvoiceFeedback('Pilih Plan Billing yang masih aktif.', 'error');
+    return;
+  }
+  if (!billingNumber || !invoiceDate || invoiceDate > getJakartaDate() || !Number.isFinite(invoiceAmount) ||
+    invoiceAmount <= 0 || Math.round(invoiceAmount * 100) / 100 !== invoiceAmount) {
+    showArInvoiceFeedback('Nomor billing, tanggal invoice (tidak boleh di masa depan), dan nominal harus valid (maksimal dua angka desimal).', 'error');
+    return;
+  }
+
+  const unitNumber = getNextArUnitNumber(plan.id, Number(plan.unit_quantity) || 0);
+  if (!unitNumber) {
+    showArInvoiceFeedback('Semua unit pada Plan Billing ini sudah memiliki invoice.', 'error');
+    return;
+  }
+
+  const saveButton = document.getElementById('arInvoiceSaveButton');
+  saveButton.disabled = true;
+  saveButton.textContent = 'Menyimpan...';
+  showArInvoiceFeedback('Sedang menyimpan invoice...', 'info');
+  let result;
+  try {
+    result = await supabaseClient.rpc('record_ar_invoice', {
+      p_billing_monitoring_id: plan.id,
+      p_billing_number: billingNumber,
+      p_invoice_date: invoiceDate,
+      p_invoice_amount: invoiceAmount
+    });
+  } catch (error) {
+    saveButton.disabled = false;
+    saveButton.textContent = 'Simpan Invoice';
+    showArInvoiceFeedback(`Koneksi gagal saat menyimpan invoice: ${error.message}`, 'error');
+    return;
+  }
+  saveButton.disabled = false;
+  saveButton.textContent = 'Simpan Invoice';
+  if (result.error) {
+    showArInvoiceFeedback(`Gagal menyimpan invoice: ${result.error.message}`, 'error');
+    return;
+  }
+  const savedInvoice = Array.isArray(result.data) ? result.data[0] : result.data;
+
+  document.getElementById('arInvoiceForm').reset();
+  document.getElementById('arInvoiceDate').value = getJakartaDate();
+  document.getElementById('arInvoiceDate').max = getJakartaDate();
+  await loadArData();
+  renderSelectedBillingMonth();
+  renderArMonitoring();
+  if (arLoadError) {
+    showArInvoiceFeedback(`Invoice tersimpan, tetapi daftar AR gagal dimuat. Muat ulang halaman untuk memastikan hasilnya. Detail: ${arLoadError}`, 'info');
+    return;
+  }
+
+  const savedInvoiceId = Number(savedInvoice?.invoice_id ?? savedInvoice?.id);
+  const savedInvoiceRecord = allArInvoices.find((invoice) =>
+    (savedInvoiceId && Number(invoice.id) === savedInvoiceId) ||
+    invoice.billing_number.trim().toLocaleLowerCase() === billingNumber.toLocaleLowerCase()
+  );
+  if (!savedInvoiceRecord) {
+    showArInvoiceFeedback(
+      'Invoice berhasil disimpan, tetapi aplikasi tidak dapat membacanya kembali. Periksa policy SELECT/RLS pada tabel AR dengan menjalankan ulang monitoring AR.sql. Jangan simpan ulang invoice ini.',
+      'error'
+    );
+    return;
+  }
+
+  showArInvoiceFeedback(`Invoice ${billingNumber} untuk unit ${savedInvoiceRecord.unit_number} berhasil dicatat.`, 'success');
+  document.querySelector(`[data-ar-invoice-id="${Number(savedInvoiceRecord.id)}"]`)
+    ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function openArPaymentDialog(invoiceId) {
+  const invoice = allArInvoices.find((item) => Number(item.id) === Number(invoiceId));
+  if (!invoice) {
+    alert('Invoice AR tidak ditemukan. Muat ulang data dan coba kembali.');
+    return;
+  }
+  const outstanding = getArOutstanding(invoice);
+  if (outstanding <= 0) return;
+
+  activeArPaymentInvoiceId = invoice.id;
+  document.getElementById('arPaymentForm').reset();
+  document.getElementById('arPaymentDate').value = getJakartaDate();
+  document.getElementById('arPaymentDate').min = invoice.invoice_date;
+  document.getElementById('arPaymentDate').max = getJakartaDate();
+  document.getElementById('arPaymentAmount').max = outstanding.toFixed(2);
+  document.getElementById('arPaymentDescription').textContent =
+    `Nomor billing ${invoice.billing_number} — sisa piutang ${formatCurrency(outstanding)}.`;
+  document.getElementById('arPaymentFeedback').hidden = true;
+  document.getElementById('arPaymentDialog').showModal();
+}
+
+function closeArPaymentDialog() {
+  document.getElementById('arPaymentDialog').close();
+  activeArPaymentInvoiceId = null;
+}
+
+async function saveArPayment() {
+  const form = document.getElementById('arPaymentForm');
+  if (!form.reportValidity()) return;
+  const invoice = allArInvoices.find((item) => Number(item.id) === Number(activeArPaymentInvoiceId));
+  if (!invoice) {
+    document.getElementById('arPaymentFeedback').textContent = 'Invoice AR tidak ditemukan. Muat ulang data dan coba kembali.';
+    document.getElementById('arPaymentFeedback').hidden = false;
+    return;
+  }
+
+  const paymentDate = document.getElementById('arPaymentDate').value;
+  const amount = Number(document.getElementById('arPaymentAmount').value);
+  if (!paymentDate || paymentDate < invoice.invoice_date || paymentDate > getJakartaDate() || !Number.isFinite(amount) || amount <= 0 ||
+    Math.round(amount * 100) / 100 !== amount || amount > getArOutstanding(invoice)) {
+    const feedback = document.getElementById('arPaymentFeedback');
+    feedback.textContent = `Tanggal pembayaran harus valid. Nominal tidak boleh melebihi sisa ${formatCurrency(getArOutstanding(invoice))}.`;
+    feedback.hidden = false;
+    return;
+  }
+
+  const saveButton = document.getElementById('arPaymentSaveButton');
+  const feedback = document.getElementById('arPaymentFeedback');
+  saveButton.disabled = true;
+  let result;
+  try {
+    result = await supabaseClient.rpc('record_ar_payment', {
+      p_invoice_id: invoice.id,
+      p_payment_date: paymentDate,
+      p_amount: amount,
+      p_notes: document.getElementById('arPaymentNotes').value.trim() || null
+    });
+  } catch (error) {
+    saveButton.disabled = false;
+    feedback.textContent = `Koneksi gagal saat menyimpan pembayaran: ${error.message}`;
+    feedback.hidden = false;
+    return;
+  }
+  saveButton.disabled = false;
+  if (result.error) {
+    feedback.textContent = `Gagal menyimpan pembayaran: ${result.error.message}`;
+    feedback.hidden = false;
+    return;
+  }
+
+  closeArPaymentDialog();
+  await loadArData();
+  renderSelectedBillingMonth();
+  renderArMonitoring();
 }
 
 // 7. Render Tabel Matrix di Menu Data Monitoring
@@ -719,8 +1121,7 @@ function updatePlanDealFields() {
     'planTop',
     'planFinancingCompany',
     'planAlokasi',
-    'planMutasi',
-    'planBillingNumber'
+    'planMutasi'
   ];
 
   document.getElementById('planTopGroup').hidden = !isFinancing;
@@ -761,7 +1162,6 @@ function resetPlanBillingForm() {
   document.getElementById('planBillingMonth').disabled = false;
   document.getElementById('planBillingMonth').value = selectedBillingMonth;
   document.getElementById('planQuantity').value = '1';
-  document.getElementById('planActualAmount').value = '0';
   document.getElementById('planSaveButton').textContent = 'Simpan Plan Billing';
   document.getElementById('planCancelEdit').hidden = true;
   editingPlanId = null;
@@ -786,7 +1186,6 @@ function editPlanBilling(rowId) {
   document.getElementById('planRegion').value = row.order_region || '';
   document.getElementById('planQuantity').value = row.unit_quantity || 1;
   document.getElementById('planUnitPrice').value = row.unit_price_ex_ppn ?? row.unit_price_inc_ppn ?? '';
-  document.getElementById('planActualAmount').value = row.actual_amount ?? 0;
   document.getElementById('planPicDept').value = row.pic_dept === '-' ? '' : row.pic_dept || '';
   document.getElementById('planPicEmail').value = row.pic_email === '-' ? '' : row.pic_email || '';
   document.getElementById('planContract').value = row.contract_no || '';
@@ -797,7 +1196,6 @@ function editPlanBilling(rowId) {
   document.getElementById('planFinancingCompany').value = row.financing_company || '';
   document.getElementById('planAlokasi').value = row.alokasi_status || '';
   document.getElementById('planMutasi').value = row.mutasi_status || '';
-  document.getElementById('planBillingNumber').value = row.billing_number || '';
   document.getElementById('planSaveButton').textContent = 'Simpan Perubahan';
   document.getElementById('planCancelEdit').hidden = false;
   updatePlanDealFields();
@@ -834,18 +1232,21 @@ async function savePlanBilling() {
     showPlanFeedback('Jumlah unit dan harga per unit harus berupa angka yang valid.', 'error');
     return;
   }
-  const actualAmount = Number(document.getElementById('planActualAmount').value);
-  if (!Number.isFinite(actualAmount) || actualAmount < 0) {
-    showPlanFeedback('Actual Amount harus berupa angka nol atau lebih.', 'error');
-    return;
-  }
-
   const subtotal = quantity * unitPrice;
   const unitPriceIncPpn = Math.round(unitPrice * 1.11 * 100) / 100;
   const totalPriceIncPpn = Math.round(subtotal * 1.11 * 100) / 100;
   const existingRow = editingPlanId
     ? allBillingRows.find((row) => Number(row.id) === Number(editingPlanId))
     : null;
+  const maxBilledUnitNumber = existingRow
+    ? allArInvoices
+      .filter((invoice) => Number(invoice.billing_monitoring_id) === Number(existingRow.id))
+      .reduce((maximum, invoice) => Math.max(maximum, Number(invoice.unit_number) || 0), 0)
+    : 0;
+  if (quantity < maxBilledUnitNumber) {
+    showPlanFeedback(`Jumlah unit tidak boleh kurang dari unit yang sudah ditagih (${maxBilledUnitNumber}).`, 'error');
+    return;
+  }
   const contractNumber = document.getElementById('planContract').value.trim();
   const sasNumber = document.getElementById('planSas').value.trim();
   const customerCode = document.getElementById('planCustomerCode').value.trim();
@@ -854,7 +1255,6 @@ async function savePlanBilling() {
   const financingCompany = document.getElementById('planFinancingCompany').value;
   const alokasiStatus = document.getElementById('planAlokasi').value;
   const mutasiStatus = document.getElementById('planMutasi').value;
-  const billingNumber = document.getElementById('planBillingNumber').value.trim();
   if (paymentType === 'FINANCING' && (!top || !financingCompany)) {
     showPlanFeedback('Lengkapi Rincian TOP dan Financing Company untuk pembayaran Credit.', 'error');
     return;
@@ -881,13 +1281,11 @@ async function savePlanBilling() {
     unit_price_ex_ppn: unitPrice,
     unit_price_inc_ppn: unitPriceIncPpn,
     total_price_inc_ppn: totalPriceIncPpn,
-    actual_amount: actualAmount,
     billing_month: existingRow
       ? existingRow.billing_month || `${getRowBillingMonth(existingRow)}-01`
       : `${selectedBillingMonth}-01`,
     alokasi_status: alokasiStatus || null,
     mutasi_status: mutasiStatus || null,
-    billing_number: billingNumber || null,
     deal_status: existingRow?.deal_status || 'PENDING',
     pic_dept: document.getElementById('planPicDept').value.trim() || '-',
     pic_email: document.getElementById('planPicEmail').value.trim() || '-'
@@ -1041,9 +1439,9 @@ function exportToCSV() {
   const headers = [
     'Bulan Plan Billing', 'Contract', 'SAS', 'Customer', 'Code Customer', 'Model', 'Material Number',
     'Payment Type', 'TOP', 'Financing Company', 'TOD', 'Wilayah Pemesanan',
-    'Alokasi', 'Mutasi', 'Nomor Billing', 'Jumlah Unit',
+    'Alokasi', 'Mutasi', 'Nomor Billing Lama (belum dimigrasi)', 'Jumlah Unit',
     'Harga per Unit (Ex. PPN)', 'PPN 11%', 'Harga per Unit (Inc. PPN)',
-    'Total Plan (Inc. PPN)', 'Actual Amount (pembayaran diterima)',
+    'Total Plan (Inc. PPN)', 'Actual Amount Lama (belum dimigrasi)',
     ...BILLING_DOCUMENTS.map((document) => `Status ${document.label}`),
     'Kategori/Deal'
   ];
@@ -1097,10 +1495,16 @@ const documentStatusDialog = document.getElementById('documentStatusDialog');
 documentStatusDialog.addEventListener('click', (event) => {
   if (event.target === documentStatusDialog) closeDocumentStatusDialog();
 });
+const arPaymentDialog = document.getElementById('arPaymentDialog');
+arPaymentDialog.addEventListener('click', (event) => {
+  if (event.target === arPaymentDialog) closeArPaymentDialog();
+});
 document.getElementById('dashboardBillingMonth').value = selectedBillingMonth;
 document.getElementById('dashboardBillingRegion').value = selectedBillingRegion;
 document.getElementById('planBillingMonth').value = selectedBillingMonth;
 document.getElementById('planBillingMonthLabel').textContent = formatBillingMonth(selectedBillingMonth);
+document.getElementById('arInvoiceDate').value = getJakartaDate();
+document.getElementById('arInvoiceDate').max = getJakartaDate();
 document.getElementById('planBillingForm').addEventListener('input', () => {
   planFormHasUnsavedChanges = true;
 });
