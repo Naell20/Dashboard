@@ -229,8 +229,11 @@ function updateSummaryCards(rows) {
   document.getElementById('incompletePercent').textContent = `${pct(incomplete)}% dari deal`;
   document.getElementById('notifBadgeCount').textContent = progress + incomplete;
   const amount = rows.reduce((sum, row) => sum + (Number(row.total_price_inc_ppn) || 0), 0);
+  const unitQuantity = rows.reduce((sum, row) => sum + (Number(row.unit_quantity) || 0), 0);
   const actualAmount = rows.reduce((sum, row) => sum + (Number(row.actual_amount) || 0), 0);
   document.getElementById('totalPlanAmount').textContent = formatCurrency(amount);
+  document.getElementById('totalPlanQuantity').textContent =
+    `${new Intl.NumberFormat('id-ID').format(unitQuantity)} unit direncanakan bulan ini`;
   document.getElementById('totalActualAmount').textContent = formatCurrency(actualAmount);
   updatePlanAmountTrend(amount);
   renderMonthlyTrendChart();
