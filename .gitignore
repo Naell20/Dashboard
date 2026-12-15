@@ -1,2 +1,2 @@
 *.sql
-!monitoring AR.sql
+*monitoring AR.sql
