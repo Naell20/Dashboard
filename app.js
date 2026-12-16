@@ -206,6 +206,87 @@ function formatCurrency(value) {
   }).format(Number(value) || 0);
 }
 
+/**
+ * Format string input nominal ke standar Indonesia (pemisah ribuan titik, desimal koma maks 2 digit).
+ */
+function formatNominalString(rawValue) {
+  const cleaned = String(rawValue ?? '').replace(/[^\d,]/g, '');
+  if (!cleaned) return '';
+
+  const commaIndex = cleaned.indexOf(',');
+  const hasComma = commaIndex !== -1;
+  let intPart = hasComma ? cleaned.slice(0, commaIndex) : cleaned;
+  const decimalPart = hasComma ? cleaned.slice(commaIndex + 1).replace(/,/g, '').slice(0, 2) : '';
+
+  if (intPart.length > 1) {
+    intPart = intPart.replace(/^0+/, '') || '0';
+  } else if (!intPart && hasComma) {
+    intPart = '0';
+  }
+
+  const formattedInt = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return hasComma ? `${formattedInt},${decimalPart}` : formattedInt;
+}
+
+/**
+ * Format angka menjadi string nominal berpemisah ribuan untuk ditampilkan di input.
+ */
+function formatNominalValue(value) {
+  if (value === null || value === undefined || value === '') return '';
+  const num = Number(value);
+  if (!Number.isFinite(num)) return '';
+  const rounded = Math.round(num * 100) / 100;
+  return formatNominalString(String(rounded).replace('.', ','));
+}
+
+/**
+ * Mengubah string nominal berpemisah ribuan (misal "1.000.000.000,50") menjadi Number.
+ */
+function parseNominalInput(value) {
+  const cleaned = String(value ?? '').trim().replace(/\./g, '').replace(',', '.');
+  if (!cleaned) return NaN;
+  const num = Number(cleaned);
+  return Number.isFinite(num) ? num : NaN;
+}
+
+/**
+ * Memasang auto-format pemisah ribuan saat pengguna mengetik di input nominal.
+ */
+function attachNominalInputFormatter(inputElement) {
+  if (!inputElement) return;
+  inputElement.addEventListener('input', () => {
+    const raw = inputElement.value;
+    const cursor = inputElement.selectionStart ?? raw.length;
+    let meaningfulBefore = 0;
+    let seenComma = false;
+    for (let i = 0; i < cursor; i += 1) {
+      const ch = raw[i];
+      if (ch >= '0' && ch <= '9') {
+        meaningfulBefore += 1;
+      } else if (ch === ',' && !seenComma) {
+        meaningfulBefore += 1;
+        seenComma = true;
+      }
+    }
+
+    const formatted = formatNominalString(raw);
+    inputElement.value = formatted;
+
+    if (document.activeElement === inputElement) {
+      let newCursor = 0;
+      let count = 0;
+      while (newCursor < formatted.length && count < meaningfulBefore) {
+        const ch = formatted[newCursor];
+        if ((ch >= '0' && ch <= '9') || ch === ',') {
+          count += 1;
+        }
+        newCursor += 1;
+      }
+      inputElement.setSelectionRange(newCursor, newCursor);
+    }
+  });
+}
+
 function formatArDate(dateValue) {
   return new Intl.DateTimeFormat('id-ID', {
     day: '2-digit',
@@ -745,7 +826,7 @@ function updateArInvoicePreview() {
   unitLabel.textContent = `Unit ${unitNumber} dari ${quantity}`;
   const unitAmount = Number(row.unit_price_inc_ppn) ||
     (Number(row.total_price_inc_ppn) || 0) / quantity;
-  amountInput.value = unitAmount > 0 ? unitAmount.toFixed(2) : '';
+  amountInput.value = unitAmount > 0 ? formatNominalValue(unitAmount) : '';
 }
 
 function renderArMonitoring() {
@@ -845,7 +926,7 @@ async function saveArInvoice() {
   const plan = allBillingRows.find((row) => Number(row.id) === planId);
   const billingNumber = document.getElementById('arInvoiceNumber').value.trim();
   const invoiceDate = document.getElementById('arInvoiceDate').value;
-  const invoiceAmount = Number(document.getElementById('arInvoiceAmount').value);
+  const invoiceAmount = parseNominalInput(document.getElementById('arInvoiceAmount').value);
   if (!plan || plan.deal_status === 'NO_DEAL') {
     showArInvoiceFeedback('Pilih Plan Billing yang masih aktif.', 'error');
     return;
@@ -931,7 +1012,6 @@ function openArPaymentDialog(invoiceId) {
   document.getElementById('arPaymentDate').value = getJakartaDate();
   document.getElementById('arPaymentDate').min = invoice.invoice_date;
   document.getElementById('arPaymentDate').max = getJakartaDate();
-  document.getElementById('arPaymentAmount').max = outstanding.toFixed(2);
   document.getElementById('arPaymentDescription').textContent =
     `Nomor billing ${invoice.billing_number} — sisa piutang ${formatCurrency(outstanding)}.`;
   document.getElementById('arPaymentFeedback').hidden = true;
@@ -954,7 +1034,7 @@ async function saveArPayment() {
   }
 
   const paymentDate = document.getElementById('arPaymentDate').value;
-  const amount = Number(document.getElementById('arPaymentAmount').value);
+  const amount = parseNominalInput(document.getElementById('arPaymentAmount').value);
   if (!paymentDate || paymentDate < invoice.invoice_date || paymentDate > getJakartaDate() || !Number.isFinite(amount) || amount <= 0 ||
     Math.round(amount * 100) / 100 !== amount || amount > getArOutstanding(invoice)) {
     const feedback = document.getElementById('arPaymentFeedback');
@@ -1139,7 +1219,7 @@ function updatePlanDealFields() {
 
 function updatePlanPricePreview() {
   const quantity = Number(document.getElementById('planQuantity').value);
-  const unitPrice = Number(document.getElementById('planUnitPrice').value);
+  const unitPrice = parseNominalInput(document.getElementById('planUnitPrice').value);
   const subtotal = Number.isFinite(quantity) && Number.isFinite(unitPrice) ? quantity * unitPrice : 0;
   const ppn = Math.round(subtotal * 0.11 * 100) / 100;
   const total = subtotal + ppn;
@@ -1185,7 +1265,7 @@ function editPlanBilling(rowId) {
   document.getElementById('planTod').value = row.term_of_delivery || '';
   document.getElementById('planRegion').value = row.order_region || '';
   document.getElementById('planQuantity').value = row.unit_quantity || 1;
-  document.getElementById('planUnitPrice').value = row.unit_price_ex_ppn ?? row.unit_price_inc_ppn ?? '';
+  document.getElementById('planUnitPrice').value = formatNominalValue(row.unit_price_ex_ppn ?? row.unit_price_inc_ppn ?? '');
   document.getElementById('planPicDept').value = row.pic_dept === '-' ? '' : row.pic_dept || '';
   document.getElementById('planPicEmail').value = row.pic_email === '-' ? '' : row.pic_email || '';
   document.getElementById('planContract').value = row.contract_no || '';
@@ -1227,7 +1307,7 @@ async function savePlanBilling() {
   }
 
   const quantity = Number(document.getElementById('planQuantity').value);
-  const unitPrice = Number(document.getElementById('planUnitPrice').value);
+  const unitPrice = parseNominalInput(document.getElementById('planUnitPrice').value);
   if (!Number.isInteger(quantity) || quantity < 1 || !Number.isFinite(unitPrice) || unitPrice < 0) {
     showPlanFeedback('Jumlah unit dan harga per unit harus berupa angka yang valid.', 'error');
     return;
@@ -1392,6 +1472,14 @@ async function deleteNoDeal(rowId) {
   const row = allBillingRows.find((item) => Number(item.id) === Number(rowId));
   if (!row) return false;
 
+  const invoiceCount = getPlanInvoiceCount(row.id);
+  if (invoiceCount > 0) {
+    alert(
+      `Data ${row.customer || getRecordLabel(row)} tidak dapat diubah menjadi "Tidak Jadi Deal" / dihapus karena sudah memiliki ${invoiceCount} invoice di Monitoring AR.`
+    );
+    return false;
+  }
+
   const confirmed = window.confirm(
     `Hapus pesanan ${row.customer || getRecordLabel(row)} karena dibatalkan/tidak jadi deal? Data dan dokumen terkait akan dihapus permanen.`
   );
@@ -1405,6 +1493,16 @@ async function deleteNoDeal(rowId) {
     return false;
   }
   if (result.error) {
+    const isArInvoiceConstraint =
+      result.error.code === '23503' ||
+      String(result.error.message || '').includes('ar_invoices_billing_monitoring_id_fkey');
+    if (isArInvoiceConstraint) {
+      alert(
+        `Data ${row.customer || getRecordLabel(row)} tidak dapat diubah menjadi "Tidak Jadi Deal" / dihapus karena sudah memiliki invoice di Monitoring AR.`
+      );
+      await loadBillingData();
+      return false;
+    }
     alert(`Gagal menghapus data: ${result.error.message}`);
     return false;
   }
@@ -1505,6 +1603,9 @@ document.getElementById('planBillingMonth').value = selectedBillingMonth;
 document.getElementById('planBillingMonthLabel').textContent = formatBillingMonth(selectedBillingMonth);
 document.getElementById('arInvoiceDate').value = getJakartaDate();
 document.getElementById('arInvoiceDate').max = getJakartaDate();
+['planUnitPrice', 'arInvoiceAmount', 'arPaymentAmount'].forEach((id) => {
+  attachNominalInputFormatter(document.getElementById(id));
+});
 document.getElementById('planBillingForm').addEventListener('input', () => {
   planFormHasUnsavedChanges = true;
 });

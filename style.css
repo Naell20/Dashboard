@@ -185,38 +185,6 @@ body {
   border-radius: 999px;
 }
 
-.user-profile {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.avatar {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background-color: #64748B;
-  color: #FFFFFF;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.user-info {
-  display: flex;
-  flex-direction: column;
-}
-
-.user-info strong {
-  font-size: 0.85rem;
-  color: #0F172A;
-}
-
-.user-info span {
-  font-size: 0.72rem;
-  color: #64748B;
-}
-
 /* HERO BANNER */
 .hero-banner {
   position: relative;
@@ -1398,9 +1366,6 @@ tbody tr:hover {
   }
   .header-user {
     gap: 10px;
-  }
-  .user-info span {
-    display: none;
   }
   .hero-left {
     gap: 12px;

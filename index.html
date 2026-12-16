@@ -62,15 +62,6 @@
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
             <span class="notif-badge" id="notifBadgeCount">0</span>
           </button>
-          <div class="user-profile">
-            <div class="avatar">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>
-            </div>
-            <div class="user-info">
-              <strong>Seflianti Nurak</strong>
-              <span>Administration & Finance</span>
-            </div>
-          </div>
         </div>
       </header>
 
@@ -88,8 +79,7 @@
           </div>
           <div>
             <p class="hero-greeting"></p>
-            <h1 class="hero-name">Selamat Datang Di</h1>
-            <p class="hero-subtitle">Dashboard Monitoring Kelengkapan Dokumen Penagihan & Pajak</p>
+            <h1 class="hero-name">ADMINISTRATION MONITORING BUSINESS CONSULTANT</h1>
           </div>
         </div>
         <div class="hero-illustration">
@@ -102,7 +92,7 @@
         <section class="dashboard-period-toolbar">
           <div>
             <h2>Ringkasan Plan Billing</h2>
-            <p>Periode awal mengikuti waktu WIB (Jakarta) dan diperbarui otomatis. Pilih bulan lain untuk melihat arsip.</p>
+            <p>Periode bulandiperbarui otomatis. Pilih bulan lain untuk melihat arsip.</p>
           </div>
           <div class="dashboard-period-controls">
             <div class="form-group">
@@ -237,7 +227,7 @@
                 </tr>
               </thead>
               <tbody id="billingTableBody">
-                <tr><td colspan="6" class="loading-cell">Memuat data dari Supabase...</td></tr>
+                <tr><td colspan="6" class="loading-cell">Memuat database...</td></tr>
               </tbody>
             </table>
           </div>
@@ -300,7 +290,7 @@
               </div>
               <div class="form-group">
                 <label for="planUnitPrice">Harga Jual per Unit<span class="req">*</span></label>
-                <input type="number" id="planUnitPrice" class="form-control" min="0" step="0.01" required oninput="updatePlanPricePreview()" />
+                <input type="text" inputmode="decimal" id="planUnitPrice" class="form-control" placeholder="Contoh: 1.000.000.000" required oninput="updatePlanPricePreview()" />
               </div>
               <div class="form-group">
                 <label for="planPicDept">PIC BC</label>
@@ -510,7 +500,7 @@
               </div>
               <div class="form-group">
                 <label for="arInvoiceAmount">Nominal Invoice <span class="req">*</span></label>
-                <input type="number" id="arInvoiceAmount" class="form-control" min="0.01" step="0.01" required />
+                <input type="text" inputmode="decimal" id="arInvoiceAmount" class="form-control" placeholder="Contoh: 1.000.000.000" required />
               </div>
             </div>
             <div class="plan-form-actions">
@@ -593,7 +583,7 @@
       </div>
       <div class="form-group">
         <label for="arPaymentAmount">Nominal Dibayar <span class="req">*</span></label>
-        <input type="number" id="arPaymentAmount" class="form-control" min="0.01" step="0.01" required />
+        <input type="text" inputmode="decimal" id="arPaymentAmount" class="form-control" placeholder="Contoh: 1.000.000.000" required />
       </div>
       <div class="form-group">
         <label for="arPaymentNotes">Catatan</label>
