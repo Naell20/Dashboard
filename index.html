@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="style.css?v=20261224d" />
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
@@ -92,7 +92,7 @@
         <section class="dashboard-period-toolbar">
           <div>
             <h2>Ringkasan Plan Billing</h2>
-            <p>Periode bulandiperbarui otomatis. Pilih bulan lain untuk melihat arsip.</p>
+            <p>Periode bulan diperbarui otomatis. Pilih bulan lain untuk melihat arsip.</p>
           </div>
           <div class="dashboard-period-controls">
             <div class="form-group">
@@ -191,6 +191,36 @@
           </div>
           <div id="monthlyTrendChart" class="monthly-trend-chart" aria-live="polite"></div>
         </section>
+
+        <div class="dashboard-insights-grid">
+          <section class="table-card top-customers-card">
+            <div class="table-toolbar">
+              <div class="toolbar-title">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1E293B" stroke-width="2"><path d="M3 3v18h18"/><rect x="7" y="10" width="3" height="7" rx="1"/><rect x="12" y="6" width="3" height="11" rx="1"/><rect x="17" y="13" width="3" height="4" rx="1"/></svg>
+                <div>
+                  <h2>Top 10 Customer Terbesar</h2>
+                  <p class="table-help-text" id="topCustomersDescription">10 customer dengan total pembelian terbesar</p>
+                </div>
+              </div>
+              <div id="topCustomersSummary" class="top-customers-summary"></div>
+            </div>
+            <div id="topCustomersChart" class="top-customers-chart" aria-live="polite"></div>
+          </section>
+
+          <section class="table-card top-payments-card">
+            <div class="table-toolbar">
+              <div class="toolbar-title">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1E293B" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+                <div>
+                  <h2>TOP Payment &amp; Perusahaan Pembiayaan</h2>
+                  <p class="table-help-text" id="topPaymentsDescription">Metode payment (Cash/Credit) dan perusahaan payment yang paling sering digunakan</p>
+                </div>
+              </div>
+              <div id="topPaymentsSummary" class="top-customers-summary"></div>
+            </div>
+            <div id="topPaymentsChart" class="top-customers-chart" aria-live="polite"></div>
+          </section>
+        </div>
 
         <!-- TABEL DAFTAR PROJECT / TAGIHAN -->
         <section class="table-card">
@@ -452,7 +482,7 @@
               <strong id="arOutstandingTotal">Rp0</strong>
             </div>
             <div class="ar-summary-item">
-              <span>0–30 Hari</span>
+              <span>1–30 Hari</span>
               <strong id="arAge0to30">Rp0</strong>
             </div>
             <div class="ar-summary-item">
@@ -474,7 +504,7 @@
           <div class="upload-page-header">
             <div>
               <h2>Catat Invoice per Unit</h2>
-              <p>Satu unit dicatat dengan satu nomor billing dan tanggal terbit. Nilai invoice otomatis mengikuti harga jual per unit, tetapi dapat disesuaikan.</p>
+              <p>Satu unit dicatat dengan satu nomor billing unik dan tanggal terbit. Nama customer yang sama tetap dapat diinput selama nomor billing berbeda.</p>
               <p>Nomor billing dan Actual Amount lama tetap tersimpan, tetapi tidak dipindahkan ke AR karena tanggal invoice dan pembayaran historis tidak tersedia.</p>
             </div>
           </div>
@@ -499,7 +529,7 @@
                 <input type="date" id="arInvoiceDate" class="form-control" required />
               </div>
               <div class="form-group">
-                <label for="arInvoiceAmount">Nominal Invoice <span class="req">*</span></label>
+                <label for="arInvoiceAmount">Nominal<span class="req">*</span></label>
                 <input type="text" inputmode="decimal" id="arInvoiceAmount" class="form-control" placeholder="Contoh: 1.000.000.000" required />
               </div>
             </div>
@@ -597,6 +627,30 @@
     </form>
   </dialog>
 
-  <script src="app.js"></script>
+  <dialog id="arInvoiceEditDialog" class="status-dialog" aria-labelledby="arInvoiceEditTitle">
+    <h2 id="arInvoiceEditTitle">Ubah Invoice AR</h2>
+    <p id="arInvoiceEditDescription" class="status-dialog-description"></p>
+    <form id="arInvoiceEditForm" onsubmit="event.preventDefault(); saveArInvoiceEdit();">
+      <div class="form-group">
+        <label for="arEditInvoiceNumber">Nomor Billing <span class="req">*</span></label>
+        <input type="text" id="arEditInvoiceNumber" class="form-control" required />
+      </div>
+      <div class="form-group">
+        <label for="arEditInvoiceDate">Tanggal Terbit <span class="req">*</span></label>
+        <input type="date" id="arEditInvoiceDate" class="form-control" required />
+      </div>
+      <div class="form-group">
+        <label for="arEditInvoiceAmount">Nominal Invoice <span class="req">*</span></label>
+        <input type="text" inputmode="decimal" id="arEditInvoiceAmount" class="form-control" placeholder="Contoh: 1.000.000.000" required />
+      </div>
+      <div id="arInvoiceEditFeedback" class="status-dialog-feedback" role="status" hidden></div>
+      <div class="status-dialog-actions">
+        <button type="button" class="btn-secondary" onclick="closeArEditDialog()">Batal</button>
+        <button type="submit" class="btn-dark" id="arInvoiceEditSaveButton">Simpan Perubahan</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="app.js?v=20261224d"></script>
 </body>
 </html>
